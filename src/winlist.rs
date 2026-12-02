@@ -182,3 +182,8 @@ pub fn filter(list: &[WinInfo], query: &str) -> Vec<WinInfo> {
     out.sort_by(|a, b| b.foreground.cmp(&a.foreground).then_with(|| fold(&a.title).cmp(&fold(&b.title))));
     out
 }
+
+/// True while `h` is a window.
+pub fn is_window(h: isize) -> bool {
+    unsafe { IsWindow(Some(hwnd(h))) }.as_bool()
+}

@@ -12,3 +12,4 @@ pub mod tools;
 pub mod daemon;
 pub mod bridge;
 pub mod winmsg;
+pub mod uia;
