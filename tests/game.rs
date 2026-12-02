@@ -1,7 +1,7 @@
 //! Game lane against the test game (src/bin/agentseat-testgame.rs), in-process: inject the DLL,
 //! drive the virtual input, read what the game saw.
 mod support;
-use agentseat::game::{anticheat_reason, inject, MouseButton};
+use agentseat::game::{anticheat_reason, inject, inject_with, MouseButton};
 use support::testgame::{has, TestGame};
 use std::time::Duration;
 use windows::Win32::Foundation::POINT;
@@ -97,4 +97,26 @@ fn passthrough_when_inactive() {
     let again = inject(g.hwnd).unwrap();
     again.set_active(true);
     g.until("focus again", |s| s["fg"] == true);
+}
+
+#[test]
+#[ignore = "desktop"]
+fn anticheat_refused_unless_allowed() {
+    // the test game copied next to an anti-cheat installer, as a real game folder would have it
+    let dir = std::env::temp_dir().join(format!("agentseat-ac-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let exe = dir.join("game.exe");
+    std::fs::copy(env!("CARGO_BIN_EXE_agentseat-testgame"), &exe).unwrap();
+    std::fs::write(dir.join("EasyAntiCheat_EOS_Setup.exe"), b"").unwrap();
+    let g = TestGame::start_exe(exe.to_str().unwrap(), 180, 180);
+    let refused = inject(g.hwnd).err().expect("refused by default");
+    assert!(refused.contains("EasyAntiCheat") && refused.contains("allow_anticheat"), "{refused}");
+    let (link, warning) = inject_with(g.hwnd, true).unwrap();
+    assert!(warning.unwrap().contains("EasyAntiCheat"));
+    link.set_active(true);
+    g.until("entered anyway", |s| s["fg"] == true);
+    drop(link);
+    drop(g);
+    std::thread::sleep(Duration::from_millis(300));
+    let _ = std::fs::remove_dir_all(&dir);
 }

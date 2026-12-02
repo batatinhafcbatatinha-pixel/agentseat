@@ -15,7 +15,12 @@ pub struct TestGame {
 
 impl TestGame {
     pub fn start(x: i32, y: i32) -> TestGame {
-        let mut child = Command::new(env!("CARGO_BIN_EXE_agentseat-testgame"))
+        Self::start_exe(env!("CARGO_BIN_EXE_agentseat-testgame"), x, y)
+    }
+
+    /// The test game from another path (a copy placed next to other files).
+    pub fn start_exe(exe: &str, x: i32, y: i32) -> TestGame {
+        let mut child = Command::new(exe)
             .args([x, y, 640, 480].map(|v| v.to_string()))
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())

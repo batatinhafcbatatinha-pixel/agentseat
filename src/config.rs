@@ -9,9 +9,11 @@ use std::path::{Path, PathBuf};
 #[serde(rename_all = "lowercase")]
 pub enum BorderLevel {
     Off,
+    #[serde(alias = "subtle")]
     Sutil,
     #[default]
     Normal,
+    #[serde(alias = "strong")]
     Forte,
 }
 
@@ -36,6 +38,9 @@ pub struct Config {
     pub capture_fps: u32,
     pub clip_fps: u32,
     pub clip_seconds: u32,
+    /// Lets the game lane enter games with a known anti-cheat (ban risk). Only the person sets it, by editing
+    /// the file: no tool changes it, and it is read from disk at every injection.
+    pub allow_anticheat: bool,
 }
 
 impl Default for Config {
@@ -47,6 +52,7 @@ impl Default for Config {
             capture_fps: 15,
             clip_fps: 4,
             clip_seconds: 10,
+            allow_anticheat: false,
         }
     }
 }
@@ -74,7 +80,7 @@ impl Config {
     }
 }
 
-/// Named colors (pt-BR) accepted by `parse_color`.
+/// Named colors accepted by `parse_color`, in English and in Portuguese.
 const NAMED_COLORS: &[(&str, (u8, u8, u8))] = &[
     ("laranja", (0xFF, 0x8C, 0x00)),
     ("vermelho", (0xE5, 0x39, 0x35)),
@@ -85,9 +91,18 @@ const NAMED_COLORS: &[(&str, (u8, u8, u8))] = &[
     ("branco", (0xFF, 0xFF, 0xFF)),
     ("ciano", (0x00, 0xBC, 0xD4)),
     ("rosa", (0xEC, 0x40, 0x7A)),
+    ("orange", (0xFF, 0x8C, 0x00)),
+    ("red", (0xE5, 0x39, 0x35)),
+    ("green", (0x43, 0xA0, 0x47)),
+    ("blue", (0x1E, 0x90, 0xFF)),
+    ("purple", (0x8E, 0x24, 0xAA)),
+    ("yellow", (0xFD, 0xD8, 0x35)),
+    ("white", (0xFF, 0xFF, 0xFF)),
+    ("cyan", (0x00, 0xBC, 0xD4)),
+    ("pink", (0xEC, 0x40, 0x7A)),
 ];
 
-/// Parses `#RRGGBB`, `RRGGBB` or a pt-BR color name.
+/// Parses `#RRGGBB`, `RRGGBB` or a color name (English or Portuguese).
 pub fn parse_color(s: &str) -> Option<(u8, u8, u8)> {
     let s = s.trim();
     let lower = s.to_lowercase();

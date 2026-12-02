@@ -172,6 +172,12 @@ fn open_block(pid: u32, game: isize) -> Result<GameLink, String> {
 
 /// Inject the hook DLL into the process that owns `game` (or reuse it when already there).
 pub fn inject(game: isize) -> Result<GameLink, String> {
+    inject_with(game, false).map(|(link, _)| link)
+}
+
+/// Like `inject`; with `allow_anticheat` a game with a known anti-cheat is entered anyway, and the
+/// anti-cheat found comes back as a warning.
+pub fn inject_with(game: isize, allow_anticheat: bool) -> Result<(GameLink, Option<String>), String> {
     let mut pid = 0u32;
     unsafe { GetWindowThreadProcessId(hwnd(game), Some(&mut pid)) };
     if pid == 0 {
@@ -185,12 +191,15 @@ pub fn inject(game: isize) -> Result<GameLink, String> {
         return Err("jogo de 32 bits: o agentseat só entra em jogos de 64 bits por enquanto".into());
     }
     let files = exe_path(p.0).map(|e| game_files(&e)).unwrap_or_default();
-    if let Some(why) = anticheat_reason(&module_names(p.0), &files) {
-        return Err(why);
+    let warning = anticheat_reason(&module_names(p.0), &files);
+    if let Some(why) = &warning
+        && !allow_anticheat
+    {
+        return Err(format!("{why} (só o usuário pode liberar: \"allow_anticheat\": true em %APPDATA%/agentseat/config.json)"));
     }
     let link = open_block(pid, game)?;
     if link.ack.load(SeqCst) == VERSION {
-        return Ok(link); // already inside from an earlier take
+        return Ok((link, warning)); // already inside from an earlier take
     }
     let dll = hook_dll_path()?;
     let wide: Vec<u16> = dll.as_os_str().to_string_lossy().encode_utf16().chain([0]).collect();
@@ -234,7 +243,7 @@ pub fn inject(game: isize) -> Result<GameLink, String> {
         }
         std::thread::sleep(Duration::from_millis(10));
     }
-    Ok(link)
+    Ok((link, warning))
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

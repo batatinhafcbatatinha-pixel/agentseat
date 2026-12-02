@@ -155,6 +155,21 @@ tool!(Windows, "windows",
         ToolResult::text(serde_json::to_string_pretty(&list).unwrap_or_default())
     });
 
+/// Tell the person, on screen, that the AI entered a game with an anti-cheat (allowed by them in the
+/// config). A message box: the one moment the AI's actions show something in front, on purpose.
+fn warn_person(title: &str, why: &str) {
+    let text = format!(
+        "O agentseat entrou em \"{title}\", que tem anti-cheat:
+{why}
+
+Você liberou isso em config.json (allow_anticheat). Usar isso em jogo online pode dar banimento da sua conta."
+    );
+    std::thread::spawn(move || unsafe {
+        use windows::Win32::UI::WindowsAndMessaging::{MessageBoxW, MB_ICONWARNING, MB_OK, MB_TOPMOST};
+        MessageBoxW(None, &windows::core::HSTRING::from(text), windows::core::w!("agentseat: jogo com anti-cheat"), MB_OK | MB_ICONWARNING | MB_TOPMOST);
+    });
+}
+
 /// Take `h` as a seat of `owner`: capture, border and, for a game, the injected DLL.
 pub(crate) fn take_seat(st: &State, owner: u64, h: isize, game: bool) -> Result<Value, String> {
     if !is_listable(h) {
@@ -180,8 +195,12 @@ pub(crate) fn take_seat(st: &State, owner: u64, h: isize, game: bool) -> Result<
         }
     }
     if game && !st.games.lock().unwrap().contains_key(&id) {
-        match crate::game::inject(h) {
-            Ok(link) => {
+        let allow = crate::config::Config::load(&config_path()).allow_anticheat;
+        match crate::game::inject_with(h, allow) {
+            Ok((link, warning)) => {
+                if let Some(w) = warning {
+                    warn_person(&info.title, &w);
+                }
                 link.set_active(st.seats.lock().unwrap().can_act(id).is_ok());
                 st.games.lock().unwrap().insert(id, Arc::new(link));
             }
@@ -321,8 +340,8 @@ tool!(Events, "events",
     });
 
 tool!(Style, "style",
-    "Muda a borda e a espera: `color` (#RRGGBB ou laranja, vermelho, verde, azul, roxo, amarelo, branco, ciano, rosa), `level` (off, sutil, normal, forte), `grace_ms` (quanto tempo sem o usuário mexer até a IA retomar; padrão 3000). Fica salvo.",
-    json!({"type": "object", "properties": {"color": {"type": "string"}, "level": {"type": "string", "enum": ["off", "sutil", "normal", "forte"]}, "grace_ms": {"type": "integer"}}}),
+    "Muda a borda e a espera: `color` (#RRGGBB ou orange, red, green, blue, purple, yellow, white, cyan, pink; também em português: laranja, vermelho, verde, azul, roxo, amarelo, branco, ciano, rosa), `level` (off, subtle/sutil, normal, strong/forte), `grace_ms` (quanto tempo sem o usuário mexer até a IA retomar; padrão 3000). Fica salvo.",
+    json!({"type": "object", "properties": {"color": {"type": "string"}, "level": {"type": "string", "enum": ["off", "subtle", "sutil", "normal", "strong", "forte"]}, "grace_ms": {"type": "integer"}}}),
     |st, _ses, args| {
         let mut cfg = st.config.lock().unwrap();
         if let Some(c) = args["color"].as_str() {
@@ -334,10 +353,10 @@ tool!(Style, "style",
         if let Some(l) = args["level"].as_str() {
             cfg.border_level = match l {
                 "off" => BorderLevel::Off,
-                "sutil" => BorderLevel::Sutil,
+                "sutil" | "subtle" => BorderLevel::Sutil,
                 "normal" => BorderLevel::Normal,
-                "forte" => BorderLevel::Forte,
-                _ => return ToolResult::error(format!("nível desconhecido: {l} (off, sutil, normal, forte)")),
+                "forte" | "strong" => BorderLevel::Forte,
+                _ => return ToolResult::error(format!("nível desconhecido: {l} (off, subtle, normal, strong)")),
             };
         }
         if let Some(g) = args["grace_ms"].as_u64() {
@@ -347,6 +366,8 @@ tool!(Style, "style",
         if let Some(o) = &st.overlay {
             o.set_style(parse_color(&cfg.border_color).unwrap_or((255, 140, 0)), cfg.border_level);
         }
+        // the person may have edited allow_anticheat by hand meanwhile: never overwrite it from memory
+        cfg.allow_anticheat = crate::config::Config::load(&config_path()).allow_anticheat;
         let saved = cfg.save(&config_path()).map(|_| "salvo").unwrap_or("não consegui salvar");
         ToolResult::text(format!(
             "borda {} {:?}, retomar após {} ms ({saved})",

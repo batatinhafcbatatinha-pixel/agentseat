@@ -14,8 +14,8 @@ any MCP client.
 > [!WARNING]
 > **Do not use agentseat in online games.** To play a game it injects a DLL into the game process and changes how
 > the game reads input. Anti-cheat systems and game rules may see this as cheating, and **your account can be
-> banned**. agentseat refuses games with a known anti-cheat (EasyAntiCheat, BattlEye, Vanguard and others), but
-> that list is not complete and an online game may ban without one. Use it only in offline games, at your own risk.
+> banned**. By default agentseat refuses games with a known anti-cheat (EasyAntiCheat, BattlEye, Vanguard and
+> others), but that list is not complete and an online game may ban without one. Use it only in offline games, at your own risk.
 
 ## Status
 
@@ -78,9 +78,9 @@ Tool descriptions and messages are in Portuguese (pt-BR) for now; the models han
 | `pad {seat, buttons?, lx?, ly?, rx?, ry?, lt?, rt?, ms?}` | The game's own Xbox pad: buttons, sticks (-1..1), triggers (0..1) |
 | `release_all {seat}` | Lets go of every key, button and stick |
 
-**Border:** `off`, `sutil` (subtle, 2 px), `normal` (4 px, default), `forte` (strong, 6 px, pulses on actions). Color
-`#RRGGBB` or a Portuguese name: `laranja` (orange, default), `vermelho`, `verde`, `azul`, `roxo`, `amarelo`, `branco`,
-`ciano`, `rosa`. Ask the AI ("make the border blue and subtle") or edit `%APPDATA%\agentseat\config.json`.
+**Border:** `off`, `subtle` (2 px), `normal` (4 px, default), `strong` (6 px, pulses on actions). Color `#RRGGBB` or
+`orange` (default), `red`, `green`, `blue`, `purple`, `yellow`, `white`, `cyan`, `pink`. Ask the AI ("make the border
+blue and subtle") or edit `%APPDATA%\agentseat\config.json`.
 
 **You take over:** clicking or typing in the AI's window pauses its actions there; after `grace_ms` (default 3000)
 without you touching it, it resumes and is told so. agentseat only **observes** your mouse and keyboard; it never
@@ -93,8 +93,12 @@ keyboard for shortcuts (`ctrl+s`); for those the AI uses `ui_act` on the menu or
 **Games:** agentseat injects a small DLL into the game. While the AI plays, the game believes it has focus and
 reads the AI's keys, mouse and pad (key state, raw input, XInput, even when loaded by SDL), never yours. Your
 cursor is never moved or confined. When you click into the game it is yours at once: the DLL steps aside and the
-game reads your real input; when you leave, the AI resumes. 64-bit games only; games with a known anti-cheat are
-refused. See the warning at the top.
+game reads your real input; when you leave, the AI resumes. 64-bit games only. See the warning at the top.
+
+**Games with anti-cheat** are refused by default. Only you can allow them, at your own risk, by adding
+`"allow_anticheat": true` to `%APPDATA%\agentseat\config.json`: no tool changes this setting, so the AI cannot turn it
+on. With it on, agentseat enters the game anyway and shows **you** a warning box naming the anti-cheat it found. Most
+anti-cheats block or detect the injection: expect the game to close, and an online account to be banned.
 
 **Global stop:** `Ctrl+Alt+Pause` pauses everything; press again to undo.
 

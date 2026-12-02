@@ -14,7 +14,7 @@ e qualquer cliente MCP.
 > [!WARNING]
 > **Não use o agentseat em jogos online.** Para jogar, ele injeta uma DLL no processo do jogo e muda como o jogo lê
 > os comandos. Sistemas anti-cheat e as regras do jogo podem ver isso como trapaça, e **sua conta pode ser
-> banida**. O agentseat recusa jogos com anti-cheat conhecido (EasyAntiCheat, BattlEye, Vanguard e outros), mas a
+> banida**. Por padrão o agentseat recusa jogos com anti-cheat conhecido (EasyAntiCheat, BattlEye, Vanguard e outros), mas a
 > lista não é completa e um jogo online pode banir mesmo sem anti-cheat. Use só em jogos offline, por sua conta e
 > risco.
 
@@ -79,7 +79,8 @@ sem nenhum cliente.
 | `release_all {seat}` | Solta todas as teclas, botões e sticks |
 
 **Borda:** `off`, `sutil` (2 px), `normal` (4 px, padrão), `forte` (6 px, pisca ao agir). Cor `#RRGGBB` ou
-`laranja` (padrão), `vermelho`, `verde`, `azul`, `roxo`, `amarelo`, `branco`, `ciano`, `rosa`. Peça à IA
+`laranja` (padrão), `vermelho`, `verde`, `azul`, `roxo`, `amarelo`, `branco`, `ciano`, `rosa` (os nomes em inglês
+também valem: `subtle`, `strong`, `orange`, `blue`...). Peça à IA
 ("deixa a borda azul e sutil") ou edite `%APPDATA%\agentseat\config.json`.
 
 **Você assume:** clicar ou digitar na janela da IA pausa as ações dela ali; depois de `grace_ms` (padrão 3000) sem
@@ -92,8 +93,13 @@ real para atalhos (`ctrl+s`); nesses a IA usa `ui_act` no menu ou botão.
 **Jogos:** o agentseat injeta uma DLL pequena no jogo. Enquanto a IA joga, o jogo se acha em foco e lê as teclas,
 o mouse e o controle da IA (estado das teclas, entrada bruta, XInput, inclusive quando carregado pelo SDL), nunca os
 seus. Seu cursor nunca é movido nem preso. Quando você clica no jogo, ele é seu na hora: a DLL sai do caminho e o
-jogo lê a sua entrada real; quando você sai, a IA retoma. Só jogos de 64 bits; jogos com anti-cheat conhecido são
-recusados. Veja o aviso no topo.
+jogo lê a sua entrada real; quando você sai, a IA retoma. Só jogos de 64 bits. Veja o aviso no topo.
+
+**Jogos com anti-cheat** são recusados por padrão. Só você pode liberar, por sua conta e risco, acrescentando
+`"allow_anticheat": true` em `%APPDATA%\agentseat\config.json`: nenhuma ferramenta muda essa opção, então a IA não
+consegue ligá-la. Com ela ligada, o agentseat entra no jogo mesmo assim e mostra **para você** uma caixa de aviso com o
+anti-cheat encontrado. A maioria dos anti-cheats bloqueia ou detecta a injeção: espere o jogo fechar e uma conta online
+ser banida.
 
 **Parada geral:** `Ctrl+Alt+Pause` pausa tudo; de novo, desfaz.
 

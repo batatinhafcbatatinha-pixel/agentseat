@@ -28,6 +28,7 @@ fn roundtrip_save_load() {
         capture_fps: 30,
         clip_fps: 2,
         clip_seconds: 5,
+        allow_anticheat: true,
     };
     c.save(&path).unwrap();
     assert_eq!(Config::load(&path), c);
@@ -61,6 +62,9 @@ fn colors() {
     assert_eq!(parse_color("#00ff00"), Some((0, 255, 0)));
     assert_eq!(parse_color("FF8C00"), Some((0xFF, 0x8C, 0x00)));
     assert_eq!(parse_color("laranja"), Some((0xFF, 0x8C, 0x00)));
+    assert_eq!(parse_color("blue"), Some((0x1E, 0x90, 0xFF)));
+    assert_eq!(parse_color("Orange"), parse_color("laranja"));
+    assert_eq!(parse_color("purple"), parse_color("roxo"));
     assert_eq!(parse_color("xyz"), None);
     assert_eq!(parse_color("#12345"), None);
 }
@@ -73,4 +77,12 @@ fn thickness_per_level() {
     assert_eq!(BorderLevel::Forte.thickness(), 6);
     let json = serde_json::to_string(&BorderLevel::Sutil).unwrap();
     assert_eq!(json, "\"sutil\"");
+}
+
+#[test]
+fn border_level_english_names() {
+    let l: BorderLevel = serde_json::from_str("\"subtle\"").unwrap();
+    assert_eq!(l, BorderLevel::Sutil);
+    let l: BorderLevel = serde_json::from_str("\"strong\"").unwrap();
+    assert_eq!(l, BorderLevel::Forte);
 }
