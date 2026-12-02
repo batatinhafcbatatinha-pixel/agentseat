@@ -97,3 +97,6 @@ Real games (left half of a 2560x1080 monitor, x 0..1280, frame 1280x1032):
 - MK Armageddon (Xbox recomp): the `RECOMP_*` profile passed in `env`; pad Start/A through the menus and the
   character select to the arcade tower and a fight, then a combo loop (stick + X/Y/A/B, 100-150 ms per button).
   The person watched it play on the left half.
+- Dreaming Sarah (PS5), on two emulators/relinkers: AnyPS5 (`app.exe` of the converted port, its settings passed in
+  `env`) and Kyty (`--game <app0>`). Both opened windowed on the left half at 60 fps; the virtual pad picked
+  "New game" and reached the first level on each.
