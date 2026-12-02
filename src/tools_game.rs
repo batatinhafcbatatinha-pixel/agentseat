@@ -33,6 +33,18 @@ fn pulse(st: &State, h: isize) {
 }
 
 /// Screen rectangle for `area` on the monitor of window `h`: a half, `full`, or `{x,y,w,h}`.
+/// `area_rect` minus the border's thickness on every side: the border is drawn outside the window, so
+/// a window filling half the screen would have its border off screen, under the taskbar and under the
+/// person's window on the other half.
+fn area_with_border(st: &State, h: isize, area: &Value) -> Result<RECT, String> {
+    let r = area_rect(h, area)?;
+    if area.is_object() {
+        return Ok(r); // exact pixels asked for
+    }
+    let t = st.config.lock().unwrap().border_level.thickness();
+    Ok(RECT { left: r.left + t, top: r.top + t, right: r.right - t, bottom: r.bottom - t })
+}
+
 fn area_rect(h: isize, area: &Value) -> Result<RECT, String> {
     if let Some(o) = area.as_object() {
         let g = |k: &str| o.get(k).and_then(Value::as_i64).map(|v| v as i32).ok_or(format!("`area.{k}` faltando"));
@@ -190,7 +202,7 @@ tool!(Launch, "launch",
         std::thread::sleep(Duration::from_millis(500)); // let it finish creating its window
         let area = &args["area"];
         if area.as_str() != Some("none") {
-            match area_rect(h, if area.is_null() { &Value::Null } else { area }) {
+            match area_with_border(st, h, if area.is_null() { &Value::Null } else { area }) {
                 Ok(r) => {
                     place_window(h, r);
                     keep_placed(h, r);
@@ -209,11 +221,11 @@ tool!(Launch, "launch",
     });
 
 tool!(Place, "place",
-    "Move e redimensiona a janela do assento sem ativá-la: `area` left (metade esquerda do monitor dela), right, top, bottom, full ou {x,y,w,h} em pixels da tela.",
+    "Move e redimensiona a janela do assento sem ativá-la, deixando espaço para a borda: `area` left (metade esquerda do monitor dela), right, top, bottom, full ou {x,y,w,h} em pixels da tela.",
     json!({"type": "object", "properties": {"seat": {"type": "integer"}, "area": {}}, "required": ["seat", "area"]}),
     |st, ses, args| {
         let (_, h) = match st.own_seat(ses.id, &args) { Ok(v) => v, Err(e) => return ToolResult::error(e) };
-        match area_rect(h, &args["area"]) {
+        match area_with_border(st, h, &args["area"]) {
             Ok(r) => {
                 place_window(h, r);
                 std::thread::sleep(Duration::from_millis(100));

@@ -45,7 +45,10 @@ fn launch_on_the_left() {
     let seat = v["seat"].as_u64().unwrap();
     let pid = v["pid"].as_u64().unwrap();
     let rect: Value = serde_json::from_str(&text(&c.call("place", json!({"seat": seat, "area": "left"})))).unwrap();
-    assert!(rect["rect"]["x"].as_i64().unwrap().abs() <= 1, "{rect}");
+    // room for the border (outside the window, 4 px at the default level) inside the left half
+    let x = rect["rect"]["x"].as_i64().unwrap();
+    let y = rect["rect"]["y"].as_i64().unwrap();
+    assert!((3..=5).contains(&x) && (3..=5).contains(&y), "{rect}");
     assert_eq!(c.call("press", json!({"seat": seat, "keys": "space"}))["isError"], false);
     let not_game = c.call("press", json!({"seat": 999, "keys": "space"}));
     assert_eq!(not_game["isError"], true);
