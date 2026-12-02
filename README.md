@@ -15,7 +15,9 @@ any MCP client.
 
 **M1 (core) is done:** find windows by name, take one as a seat, see it live (continuous capture, wait for a change,
 clip of the last seconds), a configurable border, a notice when you take the window over, a global stop.
-The AI **cannot click or type yet**: that comes in the next milestones (see *Roadmap*).
+**M2 (regular apps) is done:** the AI reads the window's controls (accessibility tree) and presses, fills, toggles
+and scrolls them, and clicks, types and presses keys, all in the background: your cursor, keyboard and front window
+stay yours. Games come next (see *Roadmap*).
 
 ## Install
 
@@ -54,6 +56,11 @@ Tool descriptions and messages are in Portuguese (pt-BR) for now; the models han
 | `clip {seat, seconds?, frames?}` | A few key frames from the last seconds |
 | `events` | Pending notices (they also come with every answer, under `AVISOS`) |
 | `style {color?, level?, grace_ms?}` | Border color and level, time before resuming after you; saved |
+| `ui_tree {seat, max_nodes?}` | The window's controls, numbered: kind, name, value, position, accepted actions |
+| `ui_act {seat, element, action, value?}` | `invoke`, `set_value`, `toggle`, `expand`, `collapse`, `select`, `scroll_up`, `scroll_down` |
+| `click {seat, x, y, button?, double?}` | Clicks a point of the frame, by window message: your cursor does not move |
+| `type {seat, text, element?}` | Types text into the focused control (or a `ui_tree` element) |
+| `key {seat, keys, element?}` | Keys and chords: `"enter"`, `"ctrl+a backspace"`, `"shift+tab"` |
 
 **Border:** `off`, `sutil` (subtle, 2 px), `normal` (4 px, default), `forte` (strong, 6 px, pulses on actions). Color
 `#RRGGBB` or a Portuguese name: `laranja` (orange, default), `vermelho`, `verde`, `azul`, `roxo`, `amarelo`, `branco`,
@@ -63,12 +70,16 @@ Tool descriptions and messages are in Portuguese (pt-BR) for now; the models han
 without you touching it, it resumes and is told so. agentseat only **observes** your mouse and keyboard; it never
 blocks or injects anything.
 
+**Your front window stays yours:** while an AI action runs, the AI's window cannot be activated, so a clicked
+control never brings it to the front or cancels what you are doing (a drag, a menu). Some apps read the real
+keyboard for shortcuts (`ctrl+s`); for those the AI uses `ui_act` on the menu or button instead.
+
 **Global stop:** `Ctrl+Alt+Pause` pauses everything; press again to undo.
 
 ## Roadmap
 
 1. **Core** (done).
-2. Regular apps: click, type and read the accessibility tree, in the background.
+2. **Regular apps** (done): click, type and read the accessibility tree, in the background.
 3. Games: an injected DLL gives the game a keyboard, mouse and gamepad of its own and makes it believe it has focus
    (refuses processes with anti-cheat).
 4. Local OCR and reflexes (hold a key until something shows up on screen, precisely timed sequences).

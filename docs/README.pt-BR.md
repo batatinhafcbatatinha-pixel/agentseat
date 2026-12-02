@@ -15,7 +15,9 @@ e qualquer cliente MCP.
 
 **M1 (núcleo) pronto:** achar janelas pelo nome, pegar uma como assento, ver em tempo real (captura contínua,
 espera por mudança, clipe dos últimos segundos), borda configurável, aviso quando você assume a janela, parada geral.
-A IA ainda **não clica nem digita**: isso chega nos próximos marcos (ver *Roteiro*).
+**M2 (apps comuns) pronto:** a IA lê os controles da janela (árvore de acessibilidade) e aperta, preenche, marca e
+rola cada um, além de clicar, digitar e apertar teclas, tudo em segundo plano: seu cursor, seu teclado e a janela da
+frente continuam seus. Jogos vêm a seguir (ver *Roteiro*).
 
 ## Instalar
 
@@ -53,6 +55,11 @@ sem nenhum cliente.
 | `clip {seat, seconds?, frames?}` | Alguns quadros-chave dos últimos segundos |
 | `events` | Avisos pendentes (eles também vêm junto de toda resposta, em `AVISOS`) |
 | `style {color?, level?, grace_ms?}` | Cor e nível da borda, tempo até retomar depois de você; fica salvo |
+| `ui_tree {seat, max_nodes?}` | Os controles da janela, numerados: tipo, nome, valor, posição, ações aceitas |
+| `ui_act {seat, element, action, value?}` | `invoke`, `set_value`, `toggle`, `expand`, `collapse`, `select`, `scroll_up`, `scroll_down` |
+| `click {seat, x, y, button?, double?}` | Clica num ponto do quadro, por mensagem à janela: seu cursor não se move |
+| `type {seat, text, element?}` | Digita no controle com foco (ou num elemento do `ui_tree`) |
+| `key {seat, keys, element?}` | Teclas e acordes: `"enter"`, `"ctrl+a backspace"`, `"shift+tab"` |
 
 **Borda:** `off`, `sutil` (2 px), `normal` (4 px, padrão), `forte` (6 px, pisca ao agir). Cor `#RRGGBB` ou
 `laranja` (padrão), `vermelho`, `verde`, `azul`, `roxo`, `amarelo`, `branco`, `ciano`, `rosa`. Peça à IA
@@ -61,12 +68,16 @@ sem nenhum cliente.
 **Você assume:** clicar ou digitar na janela da IA pausa as ações dela ali; depois de `grace_ms` (padrão 3000) sem
 você mexer, ela retoma e é avisada. O agentseat só **observa** seu mouse e teclado; nunca bloqueia nem injeta nada.
 
+**A janela da frente continua sua:** enquanto uma ação da IA roda, a janela dela não pode ser ativada; um controle
+clicado nunca a traz para frente nem cancela o que você está fazendo (um arrasto, um menu). Alguns apps leem o teclado
+real para atalhos (`ctrl+s`); nesses a IA usa `ui_act` no menu ou botão.
+
 **Parada geral:** `Ctrl+Alt+Pause` pausa tudo; de novo, desfaz.
 
 ## Roteiro
 
 1. **Núcleo** (pronto).
-2. Apps comuns: clicar, digitar e ler a árvore de acessibilidade, em segundo plano.
+2. **Apps comuns** (pronto): clicar, digitar e ler a árvore de acessibilidade, em segundo plano.
 3. Jogos: DLL injetada que dá ao jogo um teclado, mouse e controle próprios e faz ele se achar em foco
    (recusa processos com anti-cheat).
 4. OCR local e reflexos (segurar uma tecla até algo aparecer na tela, sequências com tempo exato).

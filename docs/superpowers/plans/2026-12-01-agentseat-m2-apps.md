@@ -85,3 +85,24 @@ tests/winmsg.rs, tests/uia.rs, tests/apps_e2e.rs
 
 - [ ] Fresh headless Claude Code session (sonnet): in Notepad held as a seat, type a sentence, select all with `ui_act`/keys, confirm by `frame`; the person meanwhile uses another window. Record in this plan.
 - [ ] READMEs (en + pt-BR): tools table + "Status" for M2; push.
+
+## Desvios e achados durante a execução
+
+- A trava (`LockSetForegroundWindow`) não basta: um controle clicado chama `SetFocus` e um `Invoke` de botão WinForms
+  ativa o formulário, e até uma ativação breve cancela o arrasto da pessoa. `winmsg::guard_foreground` deixa a janela
+  do assento `WS_EX_NOACTIVATE` durante a ação e 150 ms depois (o estilo original volta), trava o foreground e, se o
+  app ainda vier para frente, devolve o foreground à janela da pessoa (único `SetForegroundWindow`, só para devolver).
+- `click` espera o app tratar o clique (captura do mouse solta): caracteres postados durante a seleção do edit se perdiam.
+- Janela nunca ativada não tem controle com foco: teclas e texto vão para a maior caixa de texto dela (Bloco de Notas
+  do Windows 11: `RichEditD2DPT`). `key enter` por mensagem não quebra linha ali; `type` com `\n` sim.
+- `ui_tree` escapa quebras de linha e aspas e corta valores em 200 caracteres.
+- Testes que olham o cursor ou a janela da frente só afirmam quando a pessoa não mexeu no PC durante o teste.
+
+## Verificação real (2026-12-01)
+
+- Bloco de Notas do Windows 11 (outro processo, WinUI): `type` em segundo plano entrou no documento; `ui_tree` leu o texto.
+- Formulário WinForms em outro processo, com a janela da pessoa na frente: clique, digitação e 5 `invoke` seguidos sem
+  roubar a frente. A pessoa arrastou abas do Firefox durante 30 s de ações (clique + digitar + botão a cada 0,3 s): o
+  arrasto nunca foi interrompido.
+- Sessão nova do Claude Code (sonnet, sem contexto) achou o formulário pelo nome, pegou como assento, preencheu o campo
+  com `ui_act set_value`, apertou o botão, confirmou por `ui_tree` e `frame` e devolveu o assento.
