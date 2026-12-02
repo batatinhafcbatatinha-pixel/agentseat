@@ -1,21 +1,23 @@
 # agentseat
 
-Um assento para a IA no seu PC: ela usa **uma janela** enquanto você usa o resto.
+**English** | [Português (Brasil)](docs/README.pt-BR.md)
 
-Monitor ultrawide, a IA abre um jogo no canto esquerdo e confere os gráficos; você assiste a um vídeo no canto
-direito. Ela não mexe no seu cursor, no seu teclado nem no seu foco. Se você clicar na janela dela, ela pausa na
-hora e retoma sozinha alguns segundos depois que você parar.
+A seat for the AI on your PC: it uses **one window** while you use the rest.
 
-Servidor [MCP](https://modelcontextprotocol.io) em Rust para Windows 10/11 (x64). Funciona com Claude Code, Codex
-e qualquer cliente MCP.
+Ultrawide monitor: the AI opens a game on the left side to check the graphics, while you watch a video on the right.
+It never touches your cursor, your keyboard or your focus. If you click into its window, it pauses right away and
+resumes on its own a few seconds after you stop.
 
-## Estado
+An [MCP](https://modelcontextprotocol.io) server in Rust for Windows 10/11 (x64). Works with Claude Code, Codex and
+any MCP client.
 
-**M1 (núcleo) pronto:** achar janelas pelo nome, pegar uma como assento, ver em tempo real (captura contínua,
-espera por mudança, clipe dos últimos segundos), borda configurável, aviso quando você assume a janela, parada geral.
-A IA ainda **não clica nem digita**: isso chega nos próximos marcos (ver *Roteiro*).
+## Status
 
-## Instalar
+**M1 (core) is done:** find windows by name, take one as a seat, see it live (continuous capture, wait for a change,
+clip of the last seconds), a configurable border, a notice when you take the window over, a global stop.
+The AI **cannot click or type yet**: that comes in the next milestones (see *Roadmap*).
+
+## Install
 
 ```
 cargo install --path .
@@ -35,56 +37,59 @@ command = "agentseat"
 args = ["mcp"]
 ```
 
-O cliente abre `agentseat mcp`, uma ponte leve; ela liga o servidor único do PC (`agentseat serve`) se ele não
-estiver rodando. Vários clientes ao mesmo tempo usam o mesmo servidor. Ele se desliga sozinho depois de 10 min
-sem nenhum cliente.
+The client launches `agentseat mcp`, a thin bridge; it starts the single server of the PC (`agentseat serve`) if it
+is not running. Several clients at once share that server. It shuts down by itself after 10 minutes with no client.
 
-## Ferramentas
+## Tools
 
-| Ferramenta | O que faz |
+Tool descriptions and messages are in Portuguese (pt-BR) for now; the models handle them fine.
+
+| Tool | What it does |
 | --- | --- |
-| `windows {query?}` | Lista janelas (título, processo, monitor, posição); `query` filtra por palavras, sem acento |
-| `take {hwnd}` | Pega a janela como assento: começa a captura contínua e mostra a borda |
-| `release {seat}` / `seats` | Devolve um assento / lista os desta sessão e o estado |
-| `frame {seat, region?, max_px?, quality?}` | O quadro mais recente, sem espera (JPEG, lado maior 1280 por padrão) |
-| `wait_change {seat, region?, threshold?, timeout_ms?}` | Espera a imagem mudar; volta antes se você assumir a janela |
-| `clip {seat, seconds?, frames?}` | Alguns quadros-chave dos últimos segundos |
-| `events` | Avisos pendentes (eles também vêm junto de toda resposta, em `AVISOS`) |
-| `style {color?, level?, grace_ms?}` | Cor e nível da borda, tempo até retomar depois de você; fica salvo |
+| `windows {query?}` | Lists windows (title, process, monitor, position); `query` filters by words, accent-insensitive |
+| `take {hwnd}` | Takes the window as a seat: starts the continuous capture and shows the border |
+| `release {seat}` / `seats` | Gives a seat back / lists this session's seats and their state |
+| `frame {seat, region?, max_px?, quality?}` | The latest frame, no waiting (JPEG, longest side 1280 by default) |
+| `wait_change {seat, region?, threshold?, timeout_ms?}` | Waits until the image changes; returns early if you take the window over |
+| `clip {seat, seconds?, frames?}` | A few key frames from the last seconds |
+| `events` | Pending notices (they also come with every answer, under `AVISOS`) |
+| `style {color?, level?, grace_ms?}` | Border color and level, time before resuming after you; saved |
 
-**Borda:** `off`, `sutil` (2 px), `normal` (4 px, padrão), `forte` (6 px, pisca ao agir). Cor `#RRGGBB` ou
-`laranja` (padrão), `vermelho`, `verde`, `azul`, `roxo`, `amarelo`, `branco`, `ciano`, `rosa`. Peça à IA
-("deixa a borda azul e sutil") ou edite `%APPDATA%\agentseat\config.json`.
+**Border:** `off`, `sutil` (subtle, 2 px), `normal` (4 px, default), `forte` (strong, 6 px, pulses on actions). Color
+`#RRGGBB` or a Portuguese name: `laranja` (orange, default), `vermelho`, `verde`, `azul`, `roxo`, `amarelo`, `branco`,
+`ciano`, `rosa`. Ask the AI ("make the border blue and subtle") or edit `%APPDATA%\agentseat\config.json`.
 
-**Você assume:** clicar ou digitar na janela da IA pausa as ações dela ali; depois de `grace_ms` (padrão 3000) sem
-você mexer, ela retoma e é avisada. O agentseat só **observa** seu mouse e teclado; nunca bloqueia nem injeta nada.
+**You take over:** clicking or typing in the AI's window pauses its actions there; after `grace_ms` (default 3000)
+without you touching it, it resumes and is told so. agentseat only **observes** your mouse and keyboard; it never
+blocks or injects anything.
 
-**Parada geral:** `Ctrl+Alt+Pause` pausa tudo; de novo, desfaz.
+**Global stop:** `Ctrl+Alt+Pause` pauses everything; press again to undo.
 
-## Roteiro
+## Roadmap
 
-1. **Núcleo** (pronto).
-2. Apps comuns: clicar, digitar e ler a árvore de acessibilidade, em segundo plano.
-3. Jogos: DLL injetada que dá ao jogo um teclado, mouse e controle próprios e faz ele se achar em foco
-   (recusa processos com anti-cheat).
-4. OCR local e reflexos (segurar uma tecla até algo aparecer na tela, sequências com tempo exato).
-5. Navegador próprio da IA pelo Chrome DevTools Protocol.
-6. Extras: cursor-fantasma, gravação da sessão, vários agentes com assentos próprios.
+1. **Core** (done).
+2. Regular apps: click, type and read the accessibility tree, in the background.
+3. Games: an injected DLL gives the game a keyboard, mouse and gamepad of its own and makes it believe it has focus
+   (refuses processes with anti-cheat).
+4. Local OCR and reflexes (hold a key until something shows up on screen, precisely timed sequences).
+5. The AI's own browser through the Chrome DevTools Protocol.
+6. Extras: ghost cursor, session recording, several agents with seats of their own.
 
-## Desenvolvimento
+## Development
 
 ```
-cargo test                                   # testes que não precisam da área de trabalho
-cargo test -- --include-ignored --skip manual   # todos, numa sessão Windows com área de trabalho
-cargo test --test userinput -- --ignored manual  # precisa de uma pessoa clicando
+cargo test                                       # tests that need no desktop
+cargo test -- --include-ignored --skip manual    # all of them, in a Windows session with a desktop
+cargo test --test userinput -- --ignored manual  # needs a person clicking
 ```
 
-Design e plano: `docs/superpowers/specs/` e `docs/superpowers/plans/`.
+Design and plan: [`docs/superpowers/specs/`](docs/superpowers/specs/) and
+[`docs/superpowers/plans/`](docs/superpowers/plans/) (in Portuguese).
 
-## Referências e agradecimentos
+## References and thanks
 
-Código próprio (licença MIT). Estudados como referência, sem código copiado:
-[open-computer-use](https://github.com/iFurySt/open-computer-use) (MIT, computer use não intrusivo pela
-acessibilidade), [ProtoInput](https://github.com/Ilyaki/ProtoInput) (MIT, entrada separada por janela em jogos),
-[Nucleus Co-op](https://github.com/SplitScreen-Me/splitscreenme-nucleus) (só ideias) e
+Our own code (MIT license). Studied as references, no code copied:
+[open-computer-use](https://github.com/iFurySt/open-computer-use) (MIT, non-intrusive computer use through
+accessibility), [ProtoInput](https://github.com/Ilyaki/ProtoInput) (MIT, per-window input for games),
+[Nucleus Co-op](https://github.com/SplitScreen-Me/splitscreenme-nucleus) (ideas only) and
 [Win32CaptureSample](https://github.com/robmikh/Win32CaptureSample) (Windows Graphics Capture).
