@@ -7,11 +7,12 @@ mod shm;
 
 use shm::*;
 use std::ffi::c_void;
-use std::sync::atomic::{AtomicIsize, AtomicPtr, AtomicU32, AtomicUsize, Ordering::SeqCst};
+use std::sync::atomic::{AtomicBool, AtomicIsize, AtomicPtr, AtomicU32, AtomicUsize, Ordering::SeqCst};
 use windows::Win32::Foundation::*;
 use windows::Win32::Graphics::Gdi::{ClientToScreen, ScreenToClient};
-use windows::Win32::System::LibraryLoader::{GetModuleFileNameW, GetModuleHandleA, GetProcAddress};
-use windows::Win32::System::Memory::{OpenFileMappingW, MapViewOfFile, VirtualProtect, FILE_MAP_ALL_ACCESS, PAGE_PROTECTION_FLAGS, PAGE_READWRITE};
+use windows::Win32::System::Diagnostics::Debug::FlushInstructionCache;
+use windows::Win32::System::LibraryLoader::{GetModuleFileNameW, GetModuleHandleA, GetProcAddress, LoadLibraryW};
+use windows::Win32::System::Memory::{OpenFileMappingW, MapViewOfFile, VirtualProtect, FILE_MAP_ALL_ACCESS, PAGE_EXECUTE_READWRITE, PAGE_PROTECTION_FLAGS, PAGE_READWRITE};
 use windows::Win32::System::ProcessStatus::EnumProcessModules;
 use windows::Win32::System::SystemInformation::GetWindowsDirectoryW;
 use windows::Win32::System::Threading::{GetCurrentProcess, GetCurrentProcessId};
@@ -69,12 +70,6 @@ hooks! {
     GetProcAddress = "kernel32.dll" "GetProcAddress" h_get_proc_address;
     DefWindowProcW = "user32.dll" "DefWindowProcW" h_def_window_proc_w;
     DefWindowProcA = "user32.dll" "DefWindowProcA" h_def_window_proc_a;
-    XGetState14 = "xinput1_4.dll" "XInputGetState" h_xget_state_14;
-    XGetState13 = "xinput1_3.dll" "XInputGetState" h_xget_state_13;
-    XGetState910 = "xinput9_1_0.dll" "XInputGetState" h_xget_state_910;
-    XGetCaps14 = "xinput1_4.dll" "XInputGetCapabilities" h_xget_caps_14;
-    XGetCaps13 = "xinput1_3.dll" "XInputGetCapabilities" h_xget_caps_13;
-    XGetCaps910 = "xinput9_1_0.dll" "XInputGetCapabilities" h_xget_caps_910;
 }
 
 const N: usize = H::COUNT as usize;
@@ -193,7 +188,7 @@ fn patch_all(hooks: &[Hook], seen: &mut Vec<isize>, windir: &str) {
         let mut buf = [0u16; 520];
         let n = unsafe { GetModuleFileNameW(Some(*m), &mut buf) } as usize;
         let path = String::from_utf16_lossy(&buf[..n]).to_lowercase();
-        if path.starts_with(windir) {
+        if path.starts_with(windir) || path.ends_with("agentseat_xinput_real.dll") {
             continue;
         }
         let c = unsafe { patch_module(m.0 as *const u8, hooks) };
@@ -369,7 +364,10 @@ unsafe extern "system" fn h_register_raw_input_devices(devs: *const RAWINPUTDEVI
 
 unsafe extern "system" fn h_get_proc_address(m: isize, name: *const u8) -> usize {
     let r = unsafe { real!(GetProcAddress, unsafe extern "system" fn(isize, *const u8) -> usize)(m, name) };
-    if r == 0 || (name as usize) <= 0xFFFF {
+    if r == 0 {
+        return r;
+    }
+    if (name as usize) <= 0xFFFF {
         return r;
     }
     // games often resolve XInput (and sometimes the rest) by name at run time
@@ -410,39 +408,150 @@ unsafe fn fill_pad(s: &Shared, state: *mut u8) {
 
 const ERROR_DEVICE_NOT_CONNECTED: u32 = 1167;
 
-macro_rules! xinput_hooks {
-    ($state:ident, $caps:ident, $sid:ident, $cid:ident) => {
-        unsafe extern "system" fn $state(idx: u32, state: *mut u8) -> u32 {
-            if let Some(s) = ai() {
-                // pad 0 is the AI's; the person's own pads do not drive the AI's game
-                if idx != 0 || state.is_null() {
-                    return ERROR_DEVICE_NOT_CONNECTED;
-                }
-                unsafe { fill_pad(s, state) };
-                return 0;
-            }
-            unsafe { real!($sid, unsafe extern "system" fn(u32, *mut u8) -> u32)(idx, state) }
-        }
-        unsafe extern "system" fn $caps(idx: u32, flags: u32, caps: *mut u8) -> u32 {
-            if ai().is_some() {
-                if idx != 0 || caps.is_null() {
-                    return ERROR_DEVICE_NOT_CONNECTED;
-                }
-                unsafe {
-                    std::ptr::write_bytes(caps, 0, 20);
-                    *caps = 1; // XINPUT_DEVTYPE_GAMEPAD
-                    *caps.add(1) = 1; // XINPUT_DEVSUBTYPE_GAMEPAD
-                    (caps.add(4) as *mut u16).write_unaligned(0xF3FF); // every button
-                }
-                return 0;
-            }
-            unsafe { real!($cid, unsafe extern "system" fn(u32, u32, *mut u8) -> u32)(idx, flags, caps) }
-        }
-    };
+// XInput is detoured in the DLLs themselves (a jump at the start of each export), not through import
+// tables: libraries like SDL keep pointers they resolved, by name or by ordinal, before we arrived.
+// The real functions come from a private copy of xinput1_4.dll, so no original byte runs again.
+const XINPUT_DLLS: [&str; 3] = ["xinput1_4.dll", "xinput1_3.dll", "xinput9_1_0.dll"];
+static REAL_X: [AtomicUsize; 4] = [const { AtomicUsize::new(0) }; 4]; // state, caps, state ex, caps ex
+static DETOURED: [AtomicBool; 3] = [const { AtomicBool::new(false) }; 3];
+
+unsafe fn real_x(i: usize) -> usize {
+    REAL_X[i].load(SeqCst)
 }
-xinput_hooks!(h_xget_state_14, h_xget_caps_14, XGetState14, XGetCaps14);
-xinput_hooks!(h_xget_state_13, h_xget_caps_13, XGetState13, XGetCaps13);
-xinput_hooks!(h_xget_state_910, h_xget_caps_910, XGetState910, XGetCaps910);
+
+unsafe extern "system" fn h_xget_state(idx: u32, state: *mut u8) -> u32 {
+    if let Some(s) = ai() {
+        // pad 0 is the AI's; the person's own pads do not drive the AI's game
+        if idx != 0 || state.is_null() {
+            return ERROR_DEVICE_NOT_CONNECTED;
+        }
+        unsafe { fill_pad(s, state) };
+        return 0;
+    }
+    match unsafe { real_x(0) } {
+        0 => ERROR_DEVICE_NOT_CONNECTED,
+        f => unsafe { std::mem::transmute::<usize, unsafe extern "system" fn(u32, *mut u8) -> u32>(f)(idx, state) },
+    }
+}
+
+unsafe extern "system" fn h_xget_state_ex(idx: u32, state: *mut u8) -> u32 {
+    if ai().is_some() {
+        return unsafe { h_xget_state(idx, state) };
+    }
+    match unsafe { real_x(2) } {
+        0 => unsafe { h_xget_state(idx, state) },
+        f => unsafe { std::mem::transmute::<usize, unsafe extern "system" fn(u32, *mut u8) -> u32>(f)(idx, state) },
+    }
+}
+
+/// XINPUT_CAPABILITIES: Type, SubType, Flags u16, then an XINPUT_GAMEPAD of supported buttons.
+unsafe fn fill_caps(caps: *mut u8, ex: bool) {
+    unsafe {
+        std::ptr::write_bytes(caps, 0, if ex { 30 } else { 20 });
+        *caps = 1; // XINPUT_DEVTYPE_GAMEPAD
+        *caps.add(1) = 1; // XINPUT_DEVSUBTYPE_GAMEPAD
+        (caps.add(4) as *mut u16).write_unaligned(0xF3FF); // every button
+        if ex {
+            // XINPUT_CAPABILITIES_EX adds vendor, product, revision: an Xbox 360 pad
+            (caps.add(20) as *mut u16).write_unaligned(0x045E);
+            (caps.add(22) as *mut u16).write_unaligned(0x028E);
+        }
+    }
+}
+
+unsafe extern "system" fn h_xget_caps(idx: u32, flags: u32, caps: *mut u8) -> u32 {
+    if ai().is_some() {
+        if idx != 0 || caps.is_null() {
+            return ERROR_DEVICE_NOT_CONNECTED;
+        }
+        unsafe { fill_caps(caps, false) };
+        return 0;
+    }
+    match unsafe { real_x(1) } {
+        0 => ERROR_DEVICE_NOT_CONNECTED,
+        f => unsafe { std::mem::transmute::<usize, unsafe extern "system" fn(u32, u32, *mut u8) -> u32>(f)(idx, flags, caps) },
+    }
+}
+
+unsafe extern "system" fn h_xget_caps_ex(reserved: u32, idx: u32, flags: u32, caps: *mut u8) -> u32 {
+    if ai().is_some() {
+        if idx != 0 || caps.is_null() {
+            return ERROR_DEVICE_NOT_CONNECTED;
+        }
+        unsafe { fill_caps(caps, true) };
+        return 0;
+    }
+    match unsafe { real_x(3) } {
+        0 => ERROR_DEVICE_NOT_CONNECTED,
+        f => unsafe { std::mem::transmute::<usize, unsafe extern "system" fn(u32, u32, u32, *mut u8) -> u32>(f)(reserved, idx, flags, caps) },
+    }
+}
+
+/// Load the private copy of xinput1_4.dll that serves the person's pads while the AI is off.
+fn load_real_xinput() {
+    if REAL_X[0].load(SeqCst) != 0 {
+        return;
+    }
+    let sys = format!("{}\\System32\\xinput1_4.dll", windows_dir());
+    let Some(base) = std::env::var_os("LOCALAPPDATA") else { return };
+    let dir = std::path::Path::new(&base).join("agentseat");
+    let copy = dir.join("agentseat_xinput_real.dll");
+    if !copy.exists() {
+        let _ = std::fs::create_dir_all(&dir);
+        if std::fs::copy(&sys, &copy).is_err() {
+            return;
+        }
+    }
+    let Ok(m) = (unsafe { LoadLibraryW(&HSTRING::from(copy.as_os_str())) }) else { return };
+    let get = |n: PCSTR| unsafe { GetProcAddress(m, n) }.map(|f| f as usize).unwrap_or(0);
+    REAL_X[0].store(get(PCSTR(c"XInputGetState".as_ptr() as _)), SeqCst);
+    REAL_X[1].store(get(PCSTR(c"XInputGetCapabilities".as_ptr() as _)), SeqCst);
+    REAL_X[2].store(get(PCSTR(100 as _)), SeqCst);
+    REAL_X[3].store(get(PCSTR(108 as _)), SeqCst);
+}
+
+/// Overwrite the first 14 bytes of `target` with `jmp [rip+0]; dq to`.
+unsafe fn jump(target: usize, to: usize) {
+    let mut old = PAGE_PROTECTION_FLAGS(0);
+    unsafe {
+        if VirtualProtect(target as *const c_void, 14, PAGE_EXECUTE_READWRITE, &mut old).is_err() {
+            return;
+        }
+        let p = target as *mut u8;
+        std::ptr::copy_nonoverlapping([0x00u8, 0, 0, 0].as_ptr(), p.add(2), 4);
+        (p.add(6) as *mut u64).write_unaligned(to as u64);
+        (p as *mut u16).write_volatile(0x25FF); // FF 25 last, so a caller never sees half a jump
+        let _ = VirtualProtect(target as *const c_void, 14, old, &mut old);
+        let _ = FlushInstructionCache(GetCurrentProcess(), Some(target as *const c_void), 14);
+    }
+}
+
+/// Detour every XInput DLL loaded in the game that is not detoured yet.
+fn detour_xinput() {
+    for (i, dll) in XINPUT_DLLS.iter().enumerate() {
+        if DETOURED[i].load(SeqCst) {
+            continue;
+        }
+        let c = std::ffi::CString::new(*dll).unwrap();
+        let Ok(m) = (unsafe { GetModuleHandleA(PCSTR(c.as_ptr() as _)) }) else { continue };
+        load_real_xinput();
+        if REAL_X[0].load(SeqCst) == 0 {
+            return;
+        }
+        DETOURED[i].store(true, SeqCst);
+        let ours: [(PCSTR, usize); 4] = [
+            (PCSTR(c"XInputGetState".as_ptr() as _), h_xget_state as *const () as usize),
+            (PCSTR(c"XInputGetCapabilities".as_ptr() as _), h_xget_caps as *const () as usize),
+            (PCSTR(100 as _), h_xget_state_ex as *const () as usize),
+            (PCSTR(108 as _), h_xget_caps_ex as *const () as usize),
+        ];
+        for (name, to) in ours {
+            if let Some(f) = unsafe { GetProcAddress(m, name) } {
+                unsafe { jump(f as usize, to) };
+            }
+        }
+    }
+}
 
 // ---- window subclass: the game never hears it lost focus while the AI plays ---------------------
 
@@ -541,6 +650,7 @@ fn run() {
     let windir = windows_dir();
     let mut seen = Vec::new();
     patch_all(&hooks, &mut seen, &windir);
+    detour_xinput();
     already_registered_raw();
     subclass(s.hwnd());
     s.ack.store(VERSION, SeqCst);
@@ -556,6 +666,7 @@ fn run() {
         tick += 1;
         if tick.is_multiple_of(12) {
             patch_all(&hooks, &mut seen, &windir); // modules loaded since
+            detour_xinput();
         }
     }
 }

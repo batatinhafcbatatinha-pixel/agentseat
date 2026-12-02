@@ -81,6 +81,27 @@ fn place_window(h: isize, r: RECT) {
     }
 }
 
+/// Games often resize their own window once their renderer starts: for 30 s, put it back (at most
+/// 3 times) when its size changes. A move alone is the person's doing and is left alone.
+fn keep_placed(h: isize, r: RECT) {
+    let (w, hh) = (r.right - r.left, r.bottom - r.top);
+    std::thread::spawn(move || {
+        let end = Instant::now() + Duration::from_secs(30);
+        let mut left = 3;
+        while left > 0 && Instant::now() < end {
+            std::thread::sleep(Duration::from_millis(500));
+            if !crate::winlist::is_window(h) {
+                return;
+            }
+            let f = frame_rect(hwnd(h));
+            if (f.w - w).abs() > 2 || (f.h - hh).abs() > 2 {
+                place_window(h, RECT { left: f.x, top: f.y, right: f.x + w, bottom: f.y + hh });
+                left -= 1;
+            }
+        }
+    });
+}
+
 fn quote(a: &str) -> String {
     if !a.is_empty() && !a.contains([' ', '\t', '"']) {
         return a.to_string();
@@ -89,7 +110,7 @@ fn quote(a: &str) -> String {
 }
 
 /// Start `exe` in the background (never activated) and return its pid.
-fn spawn(exe: &str, args: &[String], cwd: Option<&str>) -> Result<u32, String> {
+fn spawn(exe: &str, args: &[String], cwd: Option<&str>, env: &[(String, String)]) -> Result<u32, String> {
     let mut line = quote(exe);
     for a in args {
         line.push(' ');
@@ -100,6 +121,14 @@ fn spawn(exe: &str, args: &[String], cwd: Option<&str>) -> Result<u32, String> {
     let si = STARTUPINFOW { cb: size_of::<STARTUPINFOW>() as u32, dwFlags: STARTF_USESHOWWINDOW, wShowWindow: SW_SHOWNOACTIVATE.0 as u16, ..Default::default() };
     let mut pi = PROCESS_INFORMATION::default();
     let dir_h = dir.filter(|d| !d.is_empty()).map(HSTRING::from);
+    // our environment plus `env` (replacing variables of the same name, case-insensitively)
+    let block: Option<Vec<u16>> = (!env.is_empty()).then(|| {
+        let mut vars: Vec<(String, String)> = std::env::vars().filter(|(k, _)| !env.iter().any(|(e, _)| e.eq_ignore_ascii_case(k))).collect();
+        vars.extend(env.iter().cloned());
+        let mut b: Vec<u16> = vars.iter().flat_map(|(k, v)| format!("{k}={v}").encode_utf16().chain([0]).collect::<Vec<_>>()).collect();
+        b.push(0);
+        b
+    });
     unsafe {
         CreateProcessW(
             &HSTRING::from(exe),
@@ -107,8 +136,8 @@ fn spawn(exe: &str, args: &[String], cwd: Option<&str>) -> Result<u32, String> {
             None,
             None,
             false,
-            CREATE_NO_WINDOW, // a console game would otherwise open a console window in front
-            None,
+            CREATE_NO_WINDOW | CREATE_UNICODE_ENVIRONMENT, // CREATE_NO_WINDOW: no console window in front
+            block.as_ref().map(|b| b.as_ptr() as *const std::ffi::c_void),
             dir_h.as_ref().map(|d| windows::core::PCWSTR(d.as_ptr())).unwrap_or(windows::core::PCWSTR::null()),
             &si,
             &mut pi,
@@ -130,15 +159,17 @@ fn main_window(pid: u32) -> Option<isize> {
 }
 
 tool!(Launch, "launch",
-    "Abre um programa (normalmente um jogo) em segundo plano, sem roubar a frente, coloca a janela numa parte do monitor (`area`, padrão \"left\": metade esquerda) e pega como assento. Com `game` (padrão true) o agentseat entra no jogo e lhe dá teclado, mouse e controle próprios. Recusa jogos de 32 bits e jogos com anti-cheat. Para abrir em janela, passe nos `args` as opções do próprio jogo.",
+    "Abre um programa (normalmente um jogo) em segundo plano, sem roubar a frente, coloca a janela numa parte do monitor (`area`, padrão \"left\": metade esquerda) e pega como assento. Com `game` (padrão true) o agentseat entra no jogo e lhe dá teclado, mouse e controle próprios. Recusa jogos de 32 bits e jogos com anti-cheat. Para abrir em janela, passe nos `args` as opções do próprio jogo; `env` acrescenta variáveis de ambiente.",
     json!({"type": "object", "properties": {
         "exe": {"type": "string"}, "args": {"type": "array", "items": {"type": "string"}}, "cwd": {"type": "string"},
+        "env": {"type": "object", "additionalProperties": {"type": "string"}},
         "area": {"description": "left | right | top | bottom | full | none | {x,y,w,h}"},
         "game": {"type": "boolean"}, "wait_ms": {"type": "integer"}}, "required": ["exe"]}),
     |st, ses, args| {
         let Some(exe) = args["exe"].as_str() else { return ToolResult::error("informe `exe`") };
         let list: Vec<String> = args["args"].as_array().map(|a| a.iter().filter_map(|v| v.as_str().map(String::from)).collect()).unwrap_or_default();
-        let pid = match spawn(exe, &list, args["cwd"].as_str()) { Ok(p) => p, Err(e) => return ToolResult::error(e) };
+        let env: Vec<(String, String)> = args["env"].as_object().map(|o| o.iter().map(|(k, v)| (k.clone(), v.as_str().map(String::from).unwrap_or_else(|| v.to_string()))).collect()).unwrap_or_default();
+        let pid = match spawn(exe, &list, args["cwd"].as_str(), &env) { Ok(p) => p, Err(e) => return ToolResult::error(e) };
         let wait = Duration::from_millis(args["wait_ms"].as_u64().unwrap_or(30_000).min(120_000));
         let end = Instant::now() + wait;
         let h = loop {
@@ -154,7 +185,10 @@ tool!(Launch, "launch",
         let area = &args["area"];
         if area.as_str() != Some("none") {
             match area_rect(h, if area.is_null() { &Value::Null } else { area }) {
-                Ok(r) => place_window(h, r),
+                Ok(r) => {
+                    place_window(h, r);
+                    keep_placed(h, r);
+                }
                 Err(e) => return ToolResult::error(e),
             }
         }

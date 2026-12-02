@@ -1,5 +1,5 @@
 //! Test game for agentseat's game lane: a window that reads input the way games do (key polling,
-//! raw input, XInput static and dynamic, cursor, focus) and prints what it sees as JSON lines on
+//! raw input, XInput static, dynamic and by ordinal before injection, cursor, focus) and prints what it sees as JSON lines on
 //! stdout whenever it changes. Commands on stdin: `setcursor X Y`, `clip`, `steal`, `dyn` (resolve
 //! XInput by name now), `quit`. Usage: `agentseat-testgame [x y w h]`.
 use std::collections::VecDeque;
@@ -111,6 +111,9 @@ fn main() {
         println!("{}", serde_json::json!({"pid": std::process::id(), "hwnd": h.0 as isize}));
         let _ = std::io::stdout().flush();
         let mut dynamic: Option<XGet> = None;
+        // like SDL: XInputGetStateEx by ordinal, resolved at start, before any injection
+        let xi = LoadLibraryW(w!("xinput1_4.dll")).unwrap();
+        let early: Option<XGet> = GetProcAddress(xi, windows::core::PCSTR(100 as _)).map(|f| std::mem::transmute::<_, XGet>(f));
         let mut last = String::new();
         loop {
             let mut msg = MSG::default();
@@ -155,6 +158,8 @@ fn main() {
             let pad_ok = XInputGetState(0, &mut st) == 0;
             let mut dst = XINPUT_STATE::default();
             let dyn_ok = dynamic.map(|f| f(0, &mut dst) == 0);
+            let mut est = [0u8; 20];
+            let early_ok = early.map(|f| f(0, est.as_mut_ptr() as *mut XINPUT_STATE) == 0);
             let mut c = POINT::default();
             let _ = GetCursorPos(&mut c);
             let _ = ScreenToClient(h, &mut c);
@@ -170,6 +175,7 @@ fn main() {
                 "msg": l.msg_keys,
                 "pad": if pad_ok { serde_json::json!({"buttons": st.Gamepad.wButtons.0, "lx": st.Gamepad.sThumbLX, "lt": st.Gamepad.bLeftTrigger}) } else { serde_json::Value::Null },
                 "dyn": dyn_ok.map(|ok| if ok { dst.Gamepad.wButtons.0 as i64 } else { -1 }),
+                "early": early_ok.map(|ok| if ok { u16::from_le_bytes([est[4], est[5]]) as i64 } else { -1 }),
                 "cursor": [c.x, c.y],
             })
             .to_string();

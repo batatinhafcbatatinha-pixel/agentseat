@@ -54,9 +54,10 @@ fn xinput_static_and_dynamic() {
     link.set_active(true);
     g.cmd("dyn"); // resolved by name after the DLL is in
     link.pad(0x1000, 0, 0, 12000, 0, 0, 0); // A
-    g.until("pad", |s| s["pad"]["buttons"] == 0x1000 && s["pad"]["lx"] == 12000 && s["dyn"] == 0x1000);
+    // "early": XInputGetStateEx by ordinal, resolved before the DLL arrived (SDL does this)
+    g.until("pad", |s| s["pad"]["buttons"] == 0x1000 && s["pad"]["lx"] == 12000 && s["dyn"] == 0x1000 && s["early"] == 0x1000);
     link.set_active(false);
-    g.until("pad back to real", |s| s["pad"]["buttons"] != 0x1000 && s["dyn"] != 0x1000);
+    g.until("pad back to real", |s| s["pad"]["buttons"] != 0x1000 && s["dyn"] != 0x1000 && s["early"] != 0x1000);
 }
 
 #[test]

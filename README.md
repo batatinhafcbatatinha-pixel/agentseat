@@ -23,7 +23,10 @@ any MCP client.
 clip of the last seconds), a configurable border, a notice when you take the window over, a global stop.
 **M2 (regular apps) is done:** the AI reads the window's controls (accessibility tree) and presses, fills, toggles
 and scrolls them, and clicks, types and presses keys, all in the background: your cursor, keyboard and front window
-stay yours. Games come next (see *Roadmap*).
+stay yours.
+**M3 (games) is done:** the AI opens a game on part of the monitor (left half by default) and plays it with a
+keyboard, mouse and Xbox pad of its own, injected into the game, while you keep yours and use the rest of the PC.
+Tested with three recompiled console games (Xbox 360, PSP and Xbox): menus, title screens and a fight.
 
 ## Install
 
@@ -55,7 +58,7 @@ Tool descriptions and messages are in Portuguese (pt-BR) for now; the models han
 | Tool | What it does |
 | --- | --- |
 | `windows {query?}` | Lists windows (title, process, monitor, position); `query` filters by words, accent-insensitive |
-| `take {hwnd}` | Takes the window as a seat: starts the continuous capture and shows the border |
+| `take {hwnd, game?}` | Takes the window as a seat: starts the continuous capture and shows the border. `game: true` gives a running game the AI's own input |
 | `release {seat}` / `seats` | Gives a seat back / lists this session's seats and their state |
 | `frame {seat, region?, max_px?, quality?}` | The latest frame, no waiting (JPEG, longest side 1280 by default) |
 | `wait_change {seat, region?, threshold?, timeout_ms?}` | Waits until the image changes; returns early if you take the window over |
@@ -67,6 +70,13 @@ Tool descriptions and messages are in Portuguese (pt-BR) for now; the models han
 | `click {seat, x, y, button?, double?}` | Clicks a point of the frame, by window message: your cursor does not move |
 | `type {seat, text, element?}` | Types text into the focused control (or a `ui_tree` element) |
 | `key {seat, keys, element?}` | Keys and chords: `"enter"`, `"ctrl+a backspace"`, `"shift+tab"` |
+| `launch {exe, args?, cwd?, env?, area?, game?}` | Opens a program in the background (never in front), places it (`left` half by default) and takes it; for games, injects the AI's input |
+| `place {seat, area}` | Moves and sizes the window without activating it: `left`, `right`, `top`, `bottom`, `full` or `{x,y,w,h}` |
+| `press {seat, keys, ms?}` | Game keys: each chord held `ms` (default 80) and released |
+| `key_down` / `key_up {seat, key}` | Holds / releases a game key (walk, accelerate) |
+| `mouse {seat, action, x?, y?, dx?, dy?, button?}` | The game's own mouse: move to a point or by deltas (aiming), down, up, click |
+| `pad {seat, buttons?, lx?, ly?, rx?, ry?, lt?, rt?, ms?}` | The game's own Xbox pad: buttons, sticks (-1..1), triggers (0..1) |
+| `release_all {seat}` | Lets go of every key, button and stick |
 
 **Border:** `off`, `sutil` (subtle, 2 px), `normal` (4 px, default), `forte` (strong, 6 px, pulses on actions). Color
 `#RRGGBB` or a Portuguese name: `laranja` (orange, default), `vermelho`, `verde`, `azul`, `roxo`, `amarelo`, `branco`,
@@ -80,14 +90,20 @@ blocks or injects anything.
 control never brings it to the front or cancels what you are doing (a drag, a menu). Some apps read the real
 keyboard for shortcuts (`ctrl+s`); for those the AI uses `ui_act` on the menu or button instead.
 
+**Games:** agentseat injects a small DLL into the game. While the AI plays, the game believes it has focus and
+reads the AI's keys, mouse and pad (key state, raw input, XInput, even when loaded by SDL), never yours. Your
+cursor is never moved or confined. When you click into the game it is yours at once: the DLL steps aside and the
+game reads your real input; when you leave, the AI resumes. 64-bit games only; games with a known anti-cheat are
+refused. See the warning at the top.
+
 **Global stop:** `Ctrl+Alt+Pause` pauses everything; press again to undo.
 
 ## Roadmap
 
 1. **Core** (done).
 2. **Regular apps** (done): click, type and read the accessibility tree, in the background.
-3. Games: an injected DLL gives the game a keyboard, mouse and gamepad of its own and makes it believe it has focus
-   (refuses processes with anti-cheat).
+3. **Games** (done): an injected DLL gives the game a keyboard, mouse and gamepad of its own and makes it believe
+   it has focus (refuses processes with anti-cheat).
 4. Local OCR and reflexes (hold a key until something shows up on screen, precisely timed sequences).
 5. The AI's own browser through the Chrome DevTools Protocol.
 6. Extras: ghost cursor, session recording, several agents with seats of their own.

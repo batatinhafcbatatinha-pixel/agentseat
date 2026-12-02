@@ -68,3 +68,32 @@ tests/game.rs                        desktop tests against the test game; tests/
 ### Task 4: Real games, docs
 
 - Doritos Crash Course, GTA Chinatown Wars, MK Armageddon (person's recompiled builds) launched windowed on the left half: AI gets past the title screen with `press`/`pad` while the person uses the right half; record in this plan. READMEs (en + pt-BR), push.
+
+## Results (2026-12-02)
+
+All four tasks done. `cargo test -- --include-ignored --skip manual`: 79 passed; clippy clean on both crates.
+
+Deviations from the plan:
+- XInput is not hooked through import tables but **detoured in the XInput DLLs** (a 14-byte absolute jump at
+  the start of `XInputGetState`, `XInputGetCapabilities`, ordinals 100 and 108). Found with Doritos: SDL3 resolves
+  `XInputGetStateEx` by ordinal before the DLL arrives and keeps the pointer, so neither IAT nor `GetProcAddress`
+  hooks see it. The real functions come from a private copy of `xinput1_4.dll`, so no original byte runs again and
+  no trampoline is needed. The test game now also resolves ordinal 100 at start (`early`).
+- `WM_SETFOCUS` is not posted, and the DLL's own `WM_ACTIVATE` skips `DefWindowProc` (which calls `SetFocus` and
+  took the front for real).
+- `launch` gained `env` (recomps configured by environment variables) and starts with `CREATE_NO_WINDOW` (a console
+  window came to the front). It re-places the window for 30 s when the game resizes it itself (MK Armageddon does
+  so when D3D starts), at most 3 times, and only on a size change, so a person moving it is left alone.
+- The bridge starts the daemon with `CreateProcessW(bInheritHandles = false)`: `std::process::Command` made the
+  daemon inherit the client's pipes, which hung any client (and `cargo test | grep`) waiting for them to close.
+
+Real games (left half of a 2560x1080 monitor, x 0..1280, frame 1280x1032):
+- Doritos Crash Course 2 (Xbox 360 recomp, SDL3): launched in the background; virtual pad A/Start took it from the
+  intro logos through "Press A to continue" to the level select. Keys alone did nothing before (the game reads
+  the pad only), and the pad did nothing before the XInput detour.
+- GTA Chinatown Wars (PSP recomp): `Fullscreen=false`, `ResolutionMode=Custom` 1280x720 in CTWNative.ini (backed up
+  and restored); launched with the decrypted EBOOT and game root as arguments; pad and Enter went through the
+  auto-save notice into the opening cutscene.
+- MK Armageddon (Xbox recomp): the `RECOMP_*` profile passed in `env`; pad Start/A through the menus and the
+  character select to the arcade tower and a fight, then a combo loop (stick + X/Y/A/B, 100-150 ms per button).
+  The person watched it play on the left half.

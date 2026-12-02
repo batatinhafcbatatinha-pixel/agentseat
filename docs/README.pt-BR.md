@@ -24,7 +24,10 @@ e qualquer cliente MCP.
 espera por mudança, clipe dos últimos segundos), borda configurável, aviso quando você assume a janela, parada geral.
 **M2 (apps comuns) pronto:** a IA lê os controles da janela (árvore de acessibilidade) e aperta, preenche, marca e
 rola cada um, além de clicar, digitar e apertar teclas, tudo em segundo plano: seu cursor, seu teclado e a janela da
-frente continuam seus. Jogos vêm a seguir (ver *Roteiro*).
+frente continuam seus.
+**M3 (jogos) pronto:** a IA abre um jogo numa parte do monitor (metade esquerda por padrão) e joga com teclado,
+mouse e controle de Xbox próprios, injetados no jogo, enquanto você fica com os seus e usa o resto do PC. Testado
+com três jogos de console recompilados (Xbox 360, PSP e Xbox): menus, telas de título e uma luta.
 
 ## Instalar
 
@@ -55,7 +58,7 @@ sem nenhum cliente.
 | Ferramenta | O que faz |
 | --- | --- |
 | `windows {query?}` | Lista janelas (título, processo, monitor, posição); `query` filtra por palavras, sem acento |
-| `take {hwnd}` | Pega a janela como assento: começa a captura contínua e mostra a borda |
+| `take {hwnd, game?}` | Pega a janela como assento: começa a captura contínua e mostra a borda. `game: true` dá a um jogo aberto a entrada própria da IA |
 | `release {seat}` / `seats` | Devolve um assento / lista os desta sessão e o estado |
 | `frame {seat, region?, max_px?, quality?}` | O quadro mais recente, sem espera (JPEG, lado maior 1280 por padrão) |
 | `wait_change {seat, region?, threshold?, timeout_ms?}` | Espera a imagem mudar; volta antes se você assumir a janela |
@@ -67,6 +70,13 @@ sem nenhum cliente.
 | `click {seat, x, y, button?, double?}` | Clica num ponto do quadro, por mensagem à janela: seu cursor não se move |
 | `type {seat, text, element?}` | Digita no controle com foco (ou num elemento do `ui_tree`) |
 | `key {seat, keys, element?}` | Teclas e acordes: `"enter"`, `"ctrl+a backspace"`, `"shift+tab"` |
+| `launch {exe, args?, cwd?, env?, area?, game?}` | Abre um programa em segundo plano (nunca na frente), posiciona (metade `left` por padrão) e pega; em jogos, injeta a entrada da IA |
+| `place {seat, area}` | Move e redimensiona a janela sem ativá-la: `left`, `right`, `top`, `bottom`, `full` ou `{x,y,w,h}` |
+| `press {seat, keys, ms?}` | Teclas no jogo: cada acorde segurado `ms` (padrão 80) e solto |
+| `key_down` / `key_up {seat, key}` | Segura / solta uma tecla no jogo (andar, acelerar) |
+| `mouse {seat, action, x?, y?, dx?, dy?, button?}` | Mouse próprio do jogo: ir a um ponto ou mover por deltas (mirar), down, up, click |
+| `pad {seat, buttons?, lx?, ly?, rx?, ry?, lt?, rt?, ms?}` | Controle de Xbox próprio do jogo: botões, sticks (-1..1), gatilhos (0..1) |
+| `release_all {seat}` | Solta todas as teclas, botões e sticks |
 
 **Borda:** `off`, `sutil` (2 px), `normal` (4 px, padrão), `forte` (6 px, pisca ao agir). Cor `#RRGGBB` ou
 `laranja` (padrão), `vermelho`, `verde`, `azul`, `roxo`, `amarelo`, `branco`, `ciano`, `rosa`. Peça à IA
@@ -79,13 +89,19 @@ você mexer, ela retoma e é avisada. O agentseat só **observa** seu mouse e te
 clicado nunca a traz para frente nem cancela o que você está fazendo (um arrasto, um menu). Alguns apps leem o teclado
 real para atalhos (`ctrl+s`); nesses a IA usa `ui_act` no menu ou botão.
 
+**Jogos:** o agentseat injeta uma DLL pequena no jogo. Enquanto a IA joga, o jogo se acha em foco e lê as teclas,
+o mouse e o controle da IA (estado das teclas, entrada bruta, XInput, inclusive quando carregado pelo SDL), nunca os
+seus. Seu cursor nunca é movido nem preso. Quando você clica no jogo, ele é seu na hora: a DLL sai do caminho e o
+jogo lê a sua entrada real; quando você sai, a IA retoma. Só jogos de 64 bits; jogos com anti-cheat conhecido são
+recusados. Veja o aviso no topo.
+
 **Parada geral:** `Ctrl+Alt+Pause` pausa tudo; de novo, desfaz.
 
 ## Roteiro
 
 1. **Núcleo** (pronto).
 2. **Apps comuns** (pronto): clicar, digitar e ler a árvore de acessibilidade, em segundo plano.
-3. Jogos: DLL injetada que dá ao jogo um teclado, mouse e controle próprios e faz ele se achar em foco
+3. **Jogos** (pronto): DLL injetada que dá ao jogo um teclado, mouse e controle próprios e faz ele se achar em foco
    (recusa processos com anti-cheat).
 4. OCR local e reflexos (segurar uma tecla até algo aparecer na tela, sequências com tempo exato).
 5. Navegador próprio da IA pelo Chrome DevTools Protocol.
