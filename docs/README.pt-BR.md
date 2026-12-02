@@ -94,6 +94,11 @@ cargo test --test userinput -- --ignored manual  # precisa de uma pessoa clicand
 
 Design e plano: [`superpowers/specs/`](superpowers/specs/) e [`superpowers/plans/`](superpowers/plans/).
 
+## Relacionados
+
+Faz parte das nossas ferramentas de IA: [ai-tools](https://github.com/batatinhafcbatatinha-pixel/ai-tools) (a equipe
+de agentes `team.py`, skills e um índice das ferramentas que usamos).
+
 ## Referências e agradecimentos
 
 Código próprio (licença MIT). Estudados como referência, sem código copiado:

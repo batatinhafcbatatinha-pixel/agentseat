@@ -97,6 +97,11 @@ cargo test --test userinput -- --ignored manual  # needs a person clicking
 Design and plan: [`docs/superpowers/specs/`](docs/superpowers/specs/) and
 [`docs/superpowers/plans/`](docs/superpowers/plans/) (in Portuguese).
 
+## Related
+
+Part of our AI tools: [ai-tools](https://github.com/batatinhafcbatatinha-pixel/ai-tools) (the agent team
+`team.py`, skills and an index of the tools we use).
+
 ## References and thanks
 
 Our own code (MIT license). Studied as references, no code copied:
