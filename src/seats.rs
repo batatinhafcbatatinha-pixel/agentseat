@@ -32,6 +32,14 @@ pub enum Event {
 }
 
 impl Event {
+    /// The seat the event is about, if any.
+    pub fn seat(&self) -> Option<SeatId> {
+        match self {
+            Event::UserTookOver { seat } | Event::UserLeft { seat } | Event::WindowClosed { seat } => Some(*seat),
+            Event::GlobalStop | Event::GlobalResume => None,
+        }
+    }
+
     /// User-facing (pt-BR) description of the event.
     pub fn describe(&self) -> String {
         match self {
@@ -78,7 +86,7 @@ impl Seats {
         }
         let id = self.next_id;
         self.next_id += 1;
-        let state = if self.stopped { SeatState::Stopped } else { SeatState::Active };
+        let state = SeatState::Active; // the global stop is reported by `view`, not stored per seat
         self.seats.push(Seat { id, hwnd, owner, title, state });
         Ok(id)
     }
@@ -101,7 +109,7 @@ impl Seats {
     }
 
     pub fn list(&self, owner: u64) -> Vec<Seat> {
-        self.seats.iter().filter(|s| s.owner == owner).cloned().collect()
+        self.seats.iter().filter(|s| s.owner == owner).map(|s| self.view(s)).collect()
     }
 
     pub fn by_hwnd(&self, hwnd: isize) -> Option<SeatId> {
@@ -112,9 +120,9 @@ impl Seats {
     pub fn user_input(&mut self, hwnd: isize, now_ms: u64) {
         let until_ms = now_ms + self.grace_ms;
         let Some(seat) = self.seats.iter_mut().find(|s| s.hwnd == hwnd) else { return };
+        // also during a global stop: when it ends, a window the user is on must stay theirs
         match seat.state {
-            SeatState::Stopped => {}
-            SeatState::UserControl { .. } => seat.state = SeatState::UserControl { until_ms },
+            SeatState::UserControl { .. } | SeatState::Stopped => seat.state = SeatState::UserControl { until_ms },
             SeatState::Active => {
                 seat.state = SeatState::UserControl { until_ms };
                 let (owner, id) = (seat.owner, seat.id);
@@ -144,17 +152,14 @@ impl Seats {
         }
     }
 
-    /// Global stop hotkey: all seats Stopped, or back to Active.
+    /// Global stop hotkey: every seat reports `Stopped` and refuses actions, or back again.
+    /// Per-seat user control keeps running underneath, so a resume never hands the AI a window
+    /// the user is still on.
     pub fn toggle_stop(&mut self) {
         self.stopped = !self.stopped;
-        let (state, event) = if self.stopped {
-            (SeatState::Stopped, Event::GlobalStop)
-        } else {
-            (SeatState::Active, Event::GlobalResume)
-        };
+        let event = if self.stopped { Event::GlobalStop } else { Event::GlobalResume };
         let mut owners: Vec<u64> = Vec::new();
-        for seat in &mut self.seats {
-            seat.state = state.clone();
+        for seat in &self.seats {
             if !owners.contains(&seat.owner) {
                 owners.push(seat.owner);
             }
@@ -164,8 +169,21 @@ impl Seats {
         }
     }
 
+    /// A seat as the outside sees it: `Stopped` while the global stop is on.
+    fn view(&self, seat: &Seat) -> Seat {
+        let mut v = seat.clone();
+        if self.stopped {
+            v.state = SeatState::Stopped;
+        }
+        v
+    }
+
     pub fn can_act(&self, id: SeatId) -> Result<(), String> {
-        match self.seats.iter().find(|s| s.id == id).map(|s| &s.state) {
+        let seat = self.seats.iter().find(|s| s.id == id);
+        if seat.is_some() && self.stopped {
+            return Err("parada geral ativa".to_string());
+        }
+        match seat.map(|s| &s.state) {
             None => Err(format!("assento {id} não existe")),
             Some(SeatState::Active) => Ok(()),
             Some(SeatState::UserControl { .. }) => {
@@ -173,6 +191,11 @@ impl Seats {
             }
             Some(SeatState::Stopped) => Err("parada geral ativa".to_string()),
         }
+    }
+
+    /// Every seat of every session.
+    pub fn all(&self) -> Vec<Seat> {
+        self.seats.iter().map(|s| self.view(s)).collect()
     }
 
     pub fn drain_events(&mut self, owner: u64) -> Vec<Event> {

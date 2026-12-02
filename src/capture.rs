@@ -241,10 +241,10 @@ impl Capture {
                     pool.Recreate(device_cb.get(), DirectXPixelFormat::B8G8R8A8UIntNormalized, 2, content)?;
                 }
             }
-            let t = now_ms();
             let access: IDirect3DDxgiInterfaceAccess = frame.Surface()?.cast()?;
             let tex: ID3D11Texture2D = unsafe { access.GetInterface()? };
             let mut g = gpu_cb.lock().unwrap();
+            let t = now_ms(); // under the lock: frames are published in time order
             if g.hold(&tex, t, content.Width as u32, content.Height as u32).is_err() {
                 return Ok(());
             }

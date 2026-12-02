@@ -115,3 +115,32 @@ fn describe_texts() {
     assert_eq!(Event::GlobalStop.describe(), "parada geral (Ctrl+Alt+Pause): tudo pausado");
     assert_eq!(Event::GlobalResume.describe(), "parada geral desfeita");
 }
+
+#[test]
+fn stop_and_resume_keep_user_control() {
+    let mut s = Seats::new(3000);
+    let a = s.take(1, H, "a".into()).unwrap();
+    s.user_input(H, 1000); // user holds the window until 4000
+    s.drain_events(1);
+    s.toggle_stop();
+    s.toggle_stop(); // resume at once: the user is still on the window
+    assert_eq!(s.can_act(a), Err("o usuário está usando esta janela; espere ele largar".to_string()));
+    s.tick(2000, &|_| true);
+    assert_eq!(s.drain_events(1), vec![Event::GlobalStop, Event::GlobalResume]);
+    s.tick(4000, &|_| true);
+    assert!(s.can_act(a).is_ok());
+    assert_eq!(s.drain_events(1), vec![Event::UserLeft { seat: a }]);
+}
+
+#[test]
+fn user_input_during_stop_still_counts() {
+    let mut s = Seats::new(3000);
+    let a = s.take(1, H, "a".into()).unwrap();
+    s.toggle_stop();
+    s.user_input(H, 1000);
+    assert_eq!(s.can_act(a), Err("parada geral ativa".to_string()));
+    s.toggle_stop();
+    assert_eq!(s.can_act(a), Err("o usuário está usando esta janela; espere ele largar".to_string()));
+    s.tick(4000, &|_| true);
+    assert!(s.can_act(a).is_ok());
+}

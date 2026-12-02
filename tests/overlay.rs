@@ -2,7 +2,7 @@ mod support;
 use agentseat::config::BorderLevel;
 use agentseat::geom::Rect;
 use agentseat::overlay::Overlay;
-use agentseat::winlist::{frame_rect, hwnd, BORDER_CLASS};
+use agentseat::winlist::{frame_rect, hwnd};
 use std::time::{Duration, Instant};
 use windows::Win32::Foundation::POINT;
 use windows::Win32::UI::HiDpi::{SetProcessDpiAwarenessContext, DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2};
@@ -59,7 +59,7 @@ fn border_follows_move() {
         "{:?}",
         ov.borders()
     );
-    assert!(t0.elapsed() < Duration::from_millis(100) + Duration::from_millis(50), "took {:?}", t0.elapsed());
+    assert!(t0.elapsed() <= Duration::from_millis(100), "took {:?}", t0.elapsed());
 }
 
 #[test]
@@ -68,10 +68,11 @@ fn off_has_no_border() {
     dpi();
     let fx = support::spawn("agentseat-fixture-O3", (255, 0, 0), Rect { x: 240, y: 240, w: 400, h: 300 });
     let ov = Overlay::start().unwrap();
-    ov.set_style((255, 140, 0), BorderLevel::Off);
+    ov.set_style((255, 140, 0), BorderLevel::Normal);
     ov.set_targets(vec![fx.hwnd()]);
-    std::thread::sleep(Duration::from_millis(200));
-    assert!(ov.borders().is_empty());
+    assert!(eventually(500, || ov.borders().len() == 1), "a border first");
+    ov.set_style((255, 140, 0), BorderLevel::Off);
+    assert!(eventually(500, || ov.borders().is_empty()), "then gone with level off");
 }
 
 #[test]
@@ -102,5 +103,7 @@ fn clicks_pass_through() {
     let under = unsafe { GetAncestor(WindowFromPoint(p), GA_ROOT) };
     let mut buf = [0u16; 64];
     let n = unsafe { GetClassNameW(under, &mut buf) };
-    assert_ne!(String::from_utf16_lossy(&buf[..n as usize]), BORDER_CLASS);
+    // a real window gets the click: our fixture (its invisible resize margin lies under the strip)
+    // or another test's fixture overlapping it; never the border, never the desktop
+    assert_eq!(String::from_utf16_lossy(&buf[..n as usize]), "agentseat_fixture");
 }
