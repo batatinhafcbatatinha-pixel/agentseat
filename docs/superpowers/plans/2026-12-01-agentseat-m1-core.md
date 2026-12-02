@@ -267,3 +267,11 @@ Desktop tests run with `cargo test -- --include-ignored` on a logged-in Windows 
 - **Ponte (Task 9):** uma thread só faz toda a E/S do pipe, lendo só o que `PeekNamedPipe` diz que chegou: um handle
   de pipe síncrono atende uma operação por vez, e uma leitura bloqueada travava toda escrita.
 - **Daemon (Task 9):** encerra sozinho após 10 min sem sessão (`AGENTSEAT_IDLE_EXIT_MS`).
+
+## Verificação real (2026-12-01)
+
+- Sessão nova do Claude Code (sonnet, sem contexto) achou o Bloco de Notas pelo nome, pegou como assento, leu o texto
+  exato do quadro e devolveu o assento.
+- Uma pessoa clicou e digitou no Bloco de Notas segurado pela IA: `AVISOS` trouxe "o usuário assumiu o assento 1" na
+  hora e "o usuário largou o assento 1: pode continuar" 3 s depois que ela parou. Isso cobre o caminho real dos hooks
+  (`userinput`) até o aviso, que o teste `manual` deixava em aberto.
