@@ -217,12 +217,17 @@ pub(crate) fn take_seat(st: &State, owner: u64, h: isize, game: bool) -> Result<
 }
 
 tool!(Take, "take",
-    "Pega uma janela como assento da IA (pelo `hwnd` de `windows`): começa a captura contínua e mostra a borda. O usuário continua usando o resto do PC. Para jogos use `game: true`: o agentseat entra no jogo e lhe dá teclado, mouse e controle próprios (ferramentas press, key_down, key_up, mouse, pad).",
+    "Pega uma janela como assento da IA (pelo `hwnd` de `windows`): começa a captura contínua e mostra a borda. O usuário continua usando o resto do PC. Para jogos, e também para apps Chromium/Electron (Chrome, Edge, VS Code, Discord...), que ignoram teclas quando não estão na frente, use `game: true`: o agentseat entra no jogo e lhe dá teclado, mouse e controle próprios (ferramentas press, key_down, key_up, mouse, pad).",
     json!({"type": "object", "properties": {"hwnd": {"type": "integer"}, "game": {"type": "boolean"}}, "required": ["hwnd"]}),
     |st, ses, args| {
         let Some(h) = args["hwnd"].as_i64() else { return ToolResult::error("informe `hwnd` (de `windows`)") };
         match take_seat(st, ses.id, h as isize, args["game"].as_bool().unwrap_or(false)) {
-            Ok(v) => ToolResult::text(v.to_string()),
+            Ok(mut v) => {
+                if crate::winlist::is_chromium(h as isize) && v["game"] == false {
+                    v["atenção"] = json!(crate::tools_app::CHROMIUM_HINT);
+                }
+                ToolResult::text(v.to_string())
+            }
             Err(e) => ToolResult::error(e),
         }
     });

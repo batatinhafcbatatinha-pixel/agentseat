@@ -11,7 +11,7 @@ use windows::Win32::Foundation::*;
 use windows::Win32::Graphics::Gdi::*;
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows::Win32::UI::WindowsAndMessaging::*;
-use windows::core::{w, PCWSTR};
+use windows::core::PCWSTR;
 
 const WM_APP_FILL: u32 = WM_APP + 1;
 
@@ -54,12 +54,18 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) 
 }
 
 pub fn spawn(title: &str, rgb: (u8, u8, u8), rect: Rect) -> Fixture {
+    spawn_class(title, rgb, rect, "agentseat_fixture")
+}
+
+/// A fixture window of window class `class` (e.g. one that looks like Chromium's).
+pub fn spawn_class(title: &str, rgb: (u8, u8, u8), rect: Rect, class: &str) -> Fixture {
     let (tx, rx) = mpsc::channel();
+    let class_w: Vec<u16> = class.encode_utf16().chain([0]).collect();
     let title: Vec<u16> = title.encode_utf16().chain([0]).collect();
     let color = colorref(rgb);
     let thread = std::thread::spawn(move || unsafe {
         let inst = GetModuleHandleW(None).unwrap();
-        let class = w!("agentseat_fixture");
+        let class = PCWSTR(class_w.as_ptr());
         let wc = WNDCLASSW {
             lpfnWndProc: Some(wndproc),
             hInstance: inst.into(),

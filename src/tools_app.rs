@@ -14,6 +14,22 @@ fn gate(st: &State, owner: u64, args: &Value) -> Result<(SeatId, isize), ToolRes
     Ok((id, h))
 }
 
+/// Chromium and Electron apps need the game lane: told in the reply of every key or click tool.
+pub(crate) const CHROMIUM_HINT: &str = "esta janela é Chromium/Electron (Chrome, Edge, VS Code, Discord...): ela ignora teclas enviadas enquanto não está na frente, e um clique pode trazê-la para a frente e tirar o usuário do que ele faz. Devolva o assento e pegue de novo com `take {hwnd, game: true}`; aí `type`, `press` e `mouse` funcionam em segundo plano.";
+
+/// The Chromium warning when the seat is such a window taken without `game: true`.
+fn chromium_warning(st: &State, id: SeatId, h: isize) -> Option<&'static str> {
+    (crate::winlist::is_chromium(h) && !st.games.lock().unwrap().contains_key(&id)).then_some(CHROMIUM_HINT)
+}
+
+fn with_warning(text: String, w: Option<&str>) -> ToolResult {
+    match w {
+        Some(w) => ToolResult::text(format!("{text}
+ATENÇÃO: {w}")),
+        None => ToolResult::text(text),
+    }
+}
+
 fn pulse(st: &State, h: isize) {
     if let Some(o) = &st.overlay {
         o.pulse(h);
@@ -69,12 +85,15 @@ tool!(UiAct, "ui_act",
     });
 
 tool!(Click, "click",
-    "Clica no ponto (x, y) em pixels do quadro do assento (como `frame` mostra em tamanho original), por mensagem à janela: o cursor do usuário não se move. `button` left/right/middle, `double` para clique duplo.",
+    "Clica no ponto (x, y) em pixels do quadro do assento (como `frame` mostra em tamanho original), por mensagem à janela: o cursor do usuário não se move. Em Chromium/Electron (Chrome, Edge, VS Code, Discord...) é recusado: pegue a janela com `take {hwnd, game: true}` e use `mouse`. `button` left/right/middle, `double` para clique duplo.",
     json!({"type": "object", "properties": {"seat": {"type": "integer"}, "x": {"type": "integer"}, "y": {"type": "integer"},
            "button": {"type": "string", "enum": ["left", "right", "middle"]}, "double": {"type": "boolean"}}, "required": ["seat", "x", "y"]}),
     |st, ses, args| {
-        let (_, h) = match gate(st, ses.id, &args) { Ok(v) => v, Err(e) => return e };
+        let (id, h) = match gate(st, ses.id, &args) { Ok(v) => v, Err(e) => return e };
         let (Some(x), Some(y)) = (args["x"].as_i64(), args["y"].as_i64()) else { return ToolResult::error("informe `x` e `y`") };
+        if let Some(w) = chromium_warning(st, id, h) {
+            return ToolResult::error(format!("clique recusado: {w}"));
+        }
         let button = match args["button"].as_str().unwrap_or("left") {
             "left" => Button::Left,
             "right" => Button::Right,
@@ -90,7 +109,7 @@ tool!(Click, "click",
     });
 
 tool!(TypeText, "type",
-    "Digita `text` na janela do assento (no controle com foco dela, ou no `element` do último ui_tree), em segundo plano. Para trocar o conteúdo inteiro de um campo, prefira ui_act set_value.",
+    "Digita `text` na janela do assento (no controle com foco dela, ou no `element` do último ui_tree), em segundo plano. Para trocar o conteúdo inteiro de um campo, prefira ui_act set_value. Em Chromium/Electron (Chrome, Edge, VS Code, Discord...) só funciona com o assento pego com `take {hwnd, game: true}`.",
     json!({"type": "object", "properties": {"seat": {"type": "integer"}, "text": {"type": "string"}, "element": {"type": "integer"}}, "required": ["seat", "text"]}),
     |st, ses, args| {
         let (id, h) = match gate(st, ses.id, &args) { Ok(v) => v, Err(e) => return e };
@@ -98,11 +117,11 @@ tool!(TypeText, "type",
         let text = args["text"].as_str().unwrap_or("");
         guard_foreground(h, || post_text(target, text));
         pulse(st, h);
-        ToolResult::text(format!("{} caracteres enviados", text.chars().count()))
+        with_warning(format!("{} caracteres enviados", text.chars().count()), chromium_warning(st, id, h))
     });
 
 tool!(Key, "key",
-    "Aperta teclas na janela do assento, em segundo plano: acordes separados por espaço, teclas do acorde por +. Ex.: \"enter\", \"ctrl+a backspace\", \"shift+tab\", \"f5\". Para quebrar linha num texto, prefira `type` com \n. Atalhos com ctrl/alt/shift podem ser ignorados por apps que leem o teclado real; nesse caso use ui_act (menus, botões).",
+    "Aperta teclas na janela do assento, em segundo plano: acordes separados por espaço, teclas do acorde por +. Ex.: \"enter\", \"ctrl+a backspace\", \"shift+tab\", \"f5\". Para quebrar linha num texto, prefira `type` com \n. Atalhos com ctrl/alt/shift podem ser ignorados por apps que leem o teclado real; nesse caso use ui_act (menus, botões). Em Chromium/Electron (Chrome, Edge, VS Code, Discord...) pegue com `take {hwnd, game: true}` e use `press`.",
     json!({"type": "object", "properties": {"seat": {"type": "integer"}, "keys": {"type": "string"}, "element": {"type": "integer"}}, "required": ["seat", "keys"]}),
     |st, ses, args| {
         let (id, h) = match gate(st, ses.id, &args) { Ok(v) => v, Err(e) => return e };
@@ -111,9 +130,10 @@ tool!(Key, "key",
         guard_foreground(h, || post_keys(target, &keys));
         pulse(st, h);
         let mods = keys.iter().any(|k| k.ctrl || k.alt || k.shift);
-        ToolResult::text(if mods {
+        let text = if mods {
             "teclas enviadas (se o atalho não fez efeito, o app lê o teclado real: use ui_act)".to_string()
         } else {
             "teclas enviadas".to_string()
-        })
+        };
+        with_warning(text, chromium_warning(st, id, h))
     });

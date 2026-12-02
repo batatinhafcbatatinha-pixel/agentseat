@@ -1,4 +1,7 @@
 //! Minimal MCP server side: JSON-RPC 2.0, one JSON object per line.
+/// What MCP clients show the model about agentseat (the `instructions` of `initialize`).
+pub const INSTRUCTIONS: &str = "agentseat dá à IA uma janela própria no PC do usuário, que continua usando o resto. Fluxo: `windows` → `take {hwnd}` (ou `launch`) → `frame`/`ui_tree` para ver → `ui_act`, `type`, `key`, `click` para agir. Apps comuns: prefira `ui_act`. Jogos e apps Chromium/Electron (Chrome, Edge, VS Code, Discord, Slack...): pegue com `take {hwnd, game: true}` (ou `launch`) e use `press`, `key_down`, `mouse`, `pad`, `type`; sem isso eles ignoram as teclas e um clique tira o usuário do que ele faz. Para abrir um navegador só da IA: `launch` do chrome.exe com `--user-data-dir` próprio. Nunca use em jogos online.";
+
 use base64::Engine;
 use serde_json::{json, Value};
 use std::any::Any;
@@ -92,6 +95,7 @@ pub fn serve_session<R: BufRead, W: Write>(
                         "protocolVersion": version,
                         "capabilities": {"tools": {}},
                         "serverInfo": {"name": "agentseat", "version": env!("CARGO_PKG_VERSION")},
+                        "instructions": INSTRUCTIONS,
                     }),
                 )?;
             }

@@ -123,3 +123,18 @@ fn refused_while_user_holds() {
     assert_eq!(f.clicks(), 0);
     assert_eq!(f.edit_text(), "");
 }
+
+#[test]
+#[ignore = "desktop"]
+fn chromium_windows_point_to_the_game_lane() {
+    let _serial = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
+    let fx = support::spawn_class("agentseat-chromium-A9", (0, 0, 255), Rect { x: 300, y: 300, w: 400, h: 300 }, "Chrome_WidgetWin_1");
+    let mut c = Client::start(&pipe_for("apps9"));
+    let took = c.call("take", json!({"hwnd": fx.hwnd()}));
+    assert!(text(&took).contains("game: true"), "{took}");
+    let seat = serde_json::from_str::<serde_json::Value>(&text(&took)).unwrap()["seat"].as_u64().unwrap();
+    let click = c.call("click", json!({"seat": seat, "x": 50, "y": 50}));
+    assert_eq!(click["isError"], true, "{click}");
+    let typed = c.call("type", json!({"seat": seat, "text": "x"}));
+    assert!(text(&typed).contains("ATENÇÃO"), "{typed}");
+}

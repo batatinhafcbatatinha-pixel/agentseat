@@ -35,6 +35,12 @@ fn class_name(h: HWND) -> String {
     String::from_utf16_lossy(&buf[..n.max(0) as usize])
 }
 
+/// Chromium and Electron windows (Chrome, Edge, Brave, VS Code, Discord, Slack...): they ignore keys sent
+/// while not in front, and a click can bring them to the front.
+pub fn is_chromium(h: isize) -> bool {
+    class_name(hwnd(h)).starts_with("Chrome_WidgetWin")
+}
+
 fn title(h: HWND) -> String {
     let mut buf = vec![0u16; 512];
     let n = unsafe { GetWindowTextW(h, &mut buf) };
