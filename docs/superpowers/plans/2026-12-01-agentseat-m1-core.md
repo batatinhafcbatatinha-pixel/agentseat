@@ -252,3 +252,18 @@ Desktop tests run with `cargo test -- --include-ignored` on a logged-in Windows 
 - [ ] **Step 2: Real check in a fresh Claude Code session:** ask it to find Notepad by name, take it, describe the frame, then the human clicks in Notepad → next tool result shows the AVISOS takeover line; after 3 s idle, `events` shows "pode continuar". Record what happened in the commit message.
 - [ ] **Step 3: Privacy scan** `git grep -nIiE "users\\\\|@gmail|[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+"` — nothing personal.
 - [ ] **Step 4: Commit, create public repo `agentseat` on the user's GitHub account, push.**
+
+---
+
+## Desvios registrados durante a execução
+
+- **Borda (Task 8):** segue a janela por consulta a cada 30 ms em vez de `SetWinEventHook`. Mais simples, e o teste
+  `border_follows_move` prova que a borda acompanha em até 100 ms.
+- **Lista de janelas (Task 3):** janelas com dono (`GW_OWNER`, ex.: diálogos) ficam fora de `windows`, para a lista
+  mostrar só janelas principais.
+- **Parada geral (Task 4, revisão):** a parada é um estado global; o controle do usuário por assento continua valendo
+  por baixo, então desfazer a parada nunca devolve à IA uma janela em que o usuário ainda está.
+- **Avisos:** o título da janela entra no rodapé `AVISOS` (Task 9), não em `Event::describe`.
+- **Ponte (Task 9):** uma thread só faz toda a E/S do pipe, lendo só o que `PeekNamedPipe` diz que chegou: um handle
+  de pipe síncrono atende uma operação por vez, e uma leitura bloqueada travava toda escrita.
+- **Daemon (Task 9):** encerra sozinho após 10 min sem sessão (`AGENTSEAT_IDLE_EXIT_MS`).
