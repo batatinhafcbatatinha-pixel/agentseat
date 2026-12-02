@@ -1,0 +1,90 @@
+# agentseat
+
+Um assento para a IA no seu PC: ela usa **uma janela** enquanto você usa o resto.
+
+Monitor ultrawide, a IA abre um jogo no canto esquerdo e confere os gráficos; você assiste a um vídeo no canto
+direito. Ela não mexe no seu cursor, no seu teclado nem no seu foco. Se você clicar na janela dela, ela pausa na
+hora e retoma sozinha alguns segundos depois que você parar.
+
+Servidor [MCP](https://modelcontextprotocol.io) em Rust para Windows 10/11 (x64). Funciona com Claude Code, Codex
+e qualquer cliente MCP.
+
+## Estado
+
+**M1 (núcleo) pronto:** achar janelas pelo nome, pegar uma como assento, ver em tempo real (captura contínua,
+espera por mudança, clipe dos últimos segundos), borda configurável, aviso quando você assume a janela, parada geral.
+A IA ainda **não clica nem digita**: isso chega nos próximos marcos (ver *Roteiro*).
+
+## Instalar
+
+```
+cargo install --path .
+```
+
+Claude Code:
+
+```
+claude mcp add agentseat -- agentseat mcp
+```
+
+Codex (`~/.codex/config.toml`):
+
+```toml
+[mcp_servers.agentseat]
+command = "agentseat"
+args = ["mcp"]
+```
+
+O cliente abre `agentseat mcp`, uma ponte leve; ela liga o servidor único do PC (`agentseat serve`) se ele não
+estiver rodando. Vários clientes ao mesmo tempo usam o mesmo servidor. Ele se desliga sozinho depois de 10 min
+sem nenhum cliente.
+
+## Ferramentas
+
+| Ferramenta | O que faz |
+| --- | --- |
+| `windows {query?}` | Lista janelas (título, processo, monitor, posição); `query` filtra por palavras, sem acento |
+| `take {hwnd}` | Pega a janela como assento: começa a captura contínua e mostra a borda |
+| `release {seat}` / `seats` | Devolve um assento / lista os desta sessão e o estado |
+| `frame {seat, region?, max_px?, quality?}` | O quadro mais recente, sem espera (JPEG, lado maior 1280 por padrão) |
+| `wait_change {seat, region?, threshold?, timeout_ms?}` | Espera a imagem mudar; volta antes se você assumir a janela |
+| `clip {seat, seconds?, frames?}` | Alguns quadros-chave dos últimos segundos |
+| `events` | Avisos pendentes (eles também vêm junto de toda resposta, em `AVISOS`) |
+| `style {color?, level?, grace_ms?}` | Cor e nível da borda, tempo até retomar depois de você; fica salvo |
+
+**Borda:** `off`, `sutil` (2 px), `normal` (4 px, padrão), `forte` (6 px, pisca ao agir). Cor `#RRGGBB` ou
+`laranja` (padrão), `vermelho`, `verde`, `azul`, `roxo`, `amarelo`, `branco`, `ciano`, `rosa`. Peça à IA
+("deixa a borda azul e sutil") ou edite `%APPDATA%\agentseat\config.json`.
+
+**Você assume:** clicar ou digitar na janela da IA pausa as ações dela ali; depois de `grace_ms` (padrão 3000) sem
+você mexer, ela retoma e é avisada. O agentseat só **observa** seu mouse e teclado; nunca bloqueia nem injeta nada.
+
+**Parada geral:** `Ctrl+Alt+Pause` pausa tudo; de novo, desfaz.
+
+## Roteiro
+
+1. **Núcleo** (pronto).
+2. Apps comuns: clicar, digitar e ler a árvore de acessibilidade, em segundo plano.
+3. Jogos: DLL injetada que dá ao jogo um teclado, mouse e controle próprios e faz ele se achar em foco
+   (recusa processos com anti-cheat).
+4. OCR local e reflexos (segurar uma tecla até algo aparecer na tela, sequências com tempo exato).
+5. Navegador próprio da IA pelo Chrome DevTools Protocol.
+6. Extras: cursor-fantasma, gravação da sessão, vários agentes com assentos próprios.
+
+## Desenvolvimento
+
+```
+cargo test                                   # testes que não precisam da área de trabalho
+cargo test -- --include-ignored --skip manual   # todos, numa sessão Windows com área de trabalho
+cargo test --test userinput -- --ignored manual  # precisa de uma pessoa clicando
+```
+
+Design e plano: `docs/superpowers/specs/` e `docs/superpowers/plans/`.
+
+## Referências e agradecimentos
+
+Código próprio (licença MIT). Estudados como referência, sem código copiado:
+[open-computer-use](https://github.com/iFurySt/open-computer-use) (MIT, computer use não intrusivo pela
+acessibilidade), [ProtoInput](https://github.com/Ilyaki/ProtoInput) (MIT, entrada separada por janela em jogos),
+[Nucleus Co-op](https://github.com/SplitScreen-Me/splitscreenme-nucleus) (só ideias) e
+[Win32CaptureSample](https://github.com/robmikh/Win32CaptureSample) (Windows Graphics Capture).
