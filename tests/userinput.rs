@@ -1,4 +1,4 @@
-use agentseat::userinput::{classify_mouse, start_watcher, InputSignal};
+use agentseat::userinput::{classify_mouse, counts_mouse, start_watcher, InputSignal};
 use std::sync::mpsc;
 use std::time::{Duration, Instant};
 use windows::Win32::Foundation::{COLORREF, HWND, LPARAM, LRESULT, WPARAM};
@@ -10,7 +10,6 @@ use windows::core::w;
 #[test]
 fn classify_mouse_messages() {
     for msg in [
-        WM_MOUSEMOVE,
         WM_LBUTTONDOWN,
         WM_LBUTTONUP,
         WM_RBUTTONDOWN,
@@ -22,9 +21,13 @@ fn classify_mouse_messages() {
     ] {
         assert!(classify_mouse(msg), "msg {msg:#x} should count");
     }
-    for msg in [WM_KEYDOWN, WM_PAINT, WM_NCMOUSEMOVE, 0] {
+    for msg in [WM_KEYDOWN, WM_PAINT, WM_NCMOUSEMOVE, WM_MOUSEMOVE, 0] {
         assert!(!classify_mouse(msg), "msg {msg:#x} should not count");
     }
+    // the cursor merely passing over the AI's window is not taking it over; dragging in it is
+    assert!(!counts_mouse(WM_MOUSEMOVE, false));
+    assert!(counts_mouse(WM_MOUSEMOVE, true));
+    assert!(counts_mouse(WM_LBUTTONDOWN, false));
 }
 
 extern "system" fn red_proc(h: HWND, m: u32, w: WPARAM, l: LPARAM) -> LRESULT {

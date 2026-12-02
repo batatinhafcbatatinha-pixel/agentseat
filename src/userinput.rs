@@ -31,12 +31,13 @@ pub enum InputSignal {
 const MOVE_THROTTLE_MS: u64 = 100;
 const HOTKEY_ID: i32 = 0x5EA7;
 
-/// Which low-level mouse messages count as user activity.
+/// Which low-level mouse messages count as user activity. A bare move does not: the cursor passing
+/// over (or resting on) the AI's window on its way somewhere is not taking it over. A move with a
+/// button held (a drag) does, see `counts_mouse`.
 pub fn classify_mouse(msg: u32) -> bool {
     matches!(
         msg,
-        WM_MOUSEMOVE
-            | WM_LBUTTONDOWN
+        WM_LBUTTONDOWN
             | WM_LBUTTONUP
             | WM_RBUTTONDOWN
             | WM_RBUTTONUP
@@ -99,11 +100,21 @@ fn on_mouse(msg: u32, pt: POINT) {
     send(InputSignal::UserInput { hwnd, t_ms });
 }
 
+/// `classify_mouse`, plus moves while a mouse button is held (the person dragging in the window).
+pub fn counts_mouse(msg: u32, button_held: bool) -> bool {
+    classify_mouse(msg) || (msg == WM_MOUSEMOVE && button_held)
+}
+
+fn button_held() -> bool {
+    use windows::Win32::UI::Input::KeyboardAndMouse::{GetAsyncKeyState, VK_LBUTTON, VK_MBUTTON, VK_RBUTTON};
+    [VK_LBUTTON, VK_RBUTTON, VK_MBUTTON].iter().any(|vk| unsafe { GetAsyncKeyState(vk.0 as i32) } as u16 & 0x8000 != 0)
+}
+
 extern "system" fn mouse_proc(code: i32, wparam: WPARAM, lparam: LPARAM) -> LRESULT {
     if code == HC_ACTION as i32 {
         let info = unsafe { &*(lparam.0 as *const MSLLHOOKSTRUCT) };
         let msg = wparam.0 as u32;
-        if info.flags & LLMHF_INJECTED == 0 && classify_mouse(msg) {
+        if info.flags & LLMHF_INJECTED == 0 && counts_mouse(msg, msg == WM_MOUSEMOVE && button_held()) {
             on_mouse(msg, info.pt);
         }
     }
