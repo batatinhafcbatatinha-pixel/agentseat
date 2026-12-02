@@ -6,8 +6,6 @@
 use std::cell::RefCell;
 use std::collections::HashMap;
 use std::sync::mpsc::{self, Sender};
-use std::sync::OnceLock;
-use std::time::Instant;
 use windows::Win32::Foundation::{HWND, LPARAM, LRESULT, POINT, WPARAM};
 use windows::Win32::UI::Input::KeyboardAndMouse::{
     RegisterHotKey, UnregisterHotKey, MOD_ALT, MOD_CONTROL, MOD_NOREPEAT, VK_PAUSE,
@@ -49,11 +47,7 @@ pub fn classify_mouse(msg: u32) -> bool {
     )
 }
 
-/// Monotonic ms since the first call in this process.
-fn now_ms() -> u64 {
-    static START: OnceLock<Instant> = OnceLock::new();
-    START.get_or_init(Instant::now).elapsed().as_millis() as u64
-}
+use crate::capture::now_ms;
 
 struct Watch {
     tx: Sender<InputSignal>,
