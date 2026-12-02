@@ -88,7 +88,9 @@ você mexer, ela retoma e é avisada. O agentseat só **observa** seu mouse e te
 
 **A janela da frente continua sua:** enquanto uma ação da IA roda, a janela dela não pode ser ativada; um controle
 clicado nunca a traz para frente nem cancela o que você está fazendo (um arrasto, um menu). Alguns apps leem o teclado
-real para atalhos (`ctrl+s`); nesses a IA usa `ui_act` no menu ou botão.
+real para atalhos (`ctrl+s`); nesses a IA usa `ui_act` no menu ou botão, ou pega a janela com `game: true` (assim
+funcionam a barra de endereço do Chrome e jogos de navegador; dê ao Chrome da IA um `--user-data-dir` próprio, para ser
+um navegador só dela, separado do seu).
 
 **Jogos:** o agentseat injeta uma DLL pequena no jogo. Enquanto a IA joga, o jogo se acha em foco e lê as teclas,
 o mouse e o controle da IA (estado das teclas, entrada bruta, XInput, inclusive quando carregado pelo SDL), nunca os

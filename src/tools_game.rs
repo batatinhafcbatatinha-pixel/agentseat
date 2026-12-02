@@ -150,13 +150,17 @@ fn spawn(exe: &str, args: &[String], cwd: Option<&str>, env: &[(String, String)]
 }
 
 /// The largest listable top-level window of `pid`, if any.
-fn main_window(pid: u32) -> Option<isize> {
-    crate::winlist::list_windows()
-        .into_iter()
-        .filter(|w| w.pid == pid && !w.minimized)
-        .max_by_key(|w| w.rect.w as i64 * w.rect.h as i64)
-        .map(|w| w.hwnd)
+/// The largest listable top-level window of `pid`, or else a window that was not there before the
+/// launch (`before`) of a process with the same executable name: programs that start themselves
+/// again in another process (Chrome, launchers) open their window there.
+fn main_window(pid: u32, exe_name: &str, before: &std::collections::HashSet<isize>) -> Option<isize> {
+    let all: Vec<_> = crate::winlist::list_windows().into_iter().filter(|w| !w.minimized).collect();
+    let pick = |ok: &dyn Fn(&crate::winlist::WinInfo) -> bool| {
+        all.iter().filter(|w| ok(w)).max_by_key(|w| w.rect.w as i64 * w.rect.h as i64).map(|w| w.hwnd)
+    };
+    pick(&|w| w.pid == pid).or_else(|| pick(&|w| !before.contains(&w.hwnd) && w.process.eq_ignore_ascii_case(exe_name)))
 }
+
 
 tool!(Launch, "launch",
     "Abre um programa (normalmente um jogo) em segundo plano, sem roubar a frente, coloca a janela numa parte do monitor (`area`, padrão \"left\": metade esquerda) e pega como assento. Com `game` (padrão true) o agentseat entra no jogo e lhe dá teclado, mouse e controle próprios. Recusa jogos de 32 bits e jogos com anti-cheat. Para abrir em janela, passe nos `args` as opções do próprio jogo; `env` acrescenta variáveis de ambiente.",
@@ -169,11 +173,13 @@ tool!(Launch, "launch",
         let Some(exe) = args["exe"].as_str() else { return ToolResult::error("informe `exe`") };
         let list: Vec<String> = args["args"].as_array().map(|a| a.iter().filter_map(|v| v.as_str().map(String::from)).collect()).unwrap_or_default();
         let env: Vec<(String, String)> = args["env"].as_object().map(|o| o.iter().map(|(k, v)| (k.clone(), v.as_str().map(String::from).unwrap_or_else(|| v.to_string()))).collect()).unwrap_or_default();
+        let before: std::collections::HashSet<isize> = crate::winlist::list_windows().into_iter().map(|w| w.hwnd).collect();
+        let exe_name = std::path::Path::new(exe).file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
         let pid = match spawn(exe, &list, args["cwd"].as_str(), &env) { Ok(p) => p, Err(e) => return ToolResult::error(e) };
         let wait = Duration::from_millis(args["wait_ms"].as_u64().unwrap_or(30_000).min(120_000));
         let end = Instant::now() + wait;
         let h = loop {
-            if let Some(h) = main_window(pid) {
+            if let Some(h) = main_window(pid, &exe_name, &before) {
                 break h;
             }
             if Instant::now() > end {

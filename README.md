@@ -88,7 +88,9 @@ blocks or injects anything.
 
 **Your front window stays yours:** while an AI action runs, the AI's window cannot be activated, so a clicked
 control never brings it to the front or cancels what you are doing (a drag, a menu). Some apps read the real
-keyboard for shortcuts (`ctrl+s`); for those the AI uses `ui_act` on the menu or button instead.
+keyboard for shortcuts (`ctrl+s`); for those the AI uses `ui_act` on the menu or button instead, or takes the window
+with `game: true` (Chrome's address bar and web games work this way; give the AI's Chrome its own `--user-data-dir`
+so it is a browser of its own, apart from yours).
 
 **Games:** agentseat injects a small DLL into the game. While the AI plays, the game believes it has focus and
 reads the AI's keys, mouse and pad (key state, raw input, XInput, even when loaded by SDL), never yours. Your
