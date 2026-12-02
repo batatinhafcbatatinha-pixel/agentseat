@@ -20,10 +20,11 @@ use windows::Win32::System::WinRT::Graphics::Capture::IGraphicsCaptureItemIntero
 use windows::Win32::System::WinRT::{RoInitialize, RO_INIT_MULTITHREADED};
 use windows::core::{Interface, IInspectable};
 
-/// Milliseconds since the first call in this process (monotonic).
+/// Milliseconds since the first call in this process, plus one (monotonic). Never 0, so
+/// `wait_newer(0, ..)` always means "any frame".
 pub fn now_ms() -> u64 {
     static START: OnceLock<Instant> = OnceLock::new();
-    START.get_or_init(Instant::now).elapsed().as_millis() as u64
+    START.get_or_init(Instant::now).elapsed().as_millis() as u64 + 1
 }
 
 /// Longest side of the frames kept for `clip`.
@@ -235,8 +236,9 @@ impl Capture {
                 let mut ls = last_size.lock().unwrap();
                 if content.Width != ls.Width || content.Height != ls.Height {
                     *ls = content;
+                    // keep using this frame (cropped to what the texture holds): a window that then goes
+                    // still sends no further frame, so dropping it would leave us blind
                     pool.Recreate(device_cb.get(), DirectXPixelFormat::B8G8R8A8UIntNormalized, 2, content)?;
-                    return Ok(()); // next frame has the new size
                 }
             }
             let t = now_ms();
@@ -290,10 +292,8 @@ impl Capture {
         let deadline = Instant::now() + Duration::from_millis(timeout_ms);
         let mut s = self.inner.shared.lock().unwrap();
         loop {
-            if let Some(f) = &s.latest {
-                if f.t_ms > after_ms {
-                    return Some(f.clone());
-                }
+            if let Some(f) = s.latest.as_ref().filter(|f| f.t_ms > after_ms) {
+                return Some(f.clone());
             }
             if self.closed() {
                 return None;
