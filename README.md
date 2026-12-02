@@ -78,7 +78,7 @@ Tool descriptions and messages are in Portuguese (pt-BR) for now; the models han
 | `pad {seat, buttons?, lx?, ly?, rx?, ry?, lt?, rt?, ms?}` | The game's own Xbox pad: buttons, sticks (-1..1), triggers (0..1) |
 | `release_all {seat}` | Lets go of every key, button and stick |
 
-**Border:** `off`, `subtle` (2 px), `normal` (4 px, default), `strong` (6 px, pulses on actions). Color `#RRGGBB` or
+**Border:** drawn around the window; when the window fills a screen edge or half, inside its edge instead.  `off`, `subtle` (2 px), `normal` (4 px, default), `strong` (6 px, pulses on actions). Color `#RRGGBB` or
 `orange` (default), `red`, `green`, `blue`, `purple`, `yellow`, `white`, `cyan`, `pink`. Ask the AI ("make the border
 blue and subtle") or edit `%APPDATA%\agentseat\config.json`.
 
@@ -89,7 +89,7 @@ blocks or injects anything.
 **Your front window stays yours:** while an AI action runs, the AI's window cannot be activated, so a clicked
 control never brings it to the front or cancels what you are doing (a drag, a menu). Some apps read the real
 keyboard for shortcuts (`ctrl+s`); for those the AI uses `ui_act` on the menu or button instead, or takes the window
-with `game: true` (Chrome's address bar and web games work this way; give the AI's Chrome its own `--user-data-dir`
+with `game: true` (Chrome, VS Code and other Electron apps ignore keys while not in front, and work this way; give the AI's Chrome its own `--user-data-dir`
 so it is a browser of its own, apart from yours).
 
 **Games:** agentseat injects a small DLL into the game. While the AI plays, the game believes it has focus and

@@ -78,7 +78,7 @@ sem nenhum cliente.
 | `pad {seat, buttons?, lx?, ly?, rx?, ry?, lt?, rt?, ms?}` | Controle de Xbox próprio do jogo: botões, sticks (-1..1), gatilhos (0..1) |
 | `release_all {seat}` | Solta todas as teclas, botões e sticks |
 
-**Borda:** `off`, `sutil` (2 px), `normal` (4 px, padrão), `forte` (6 px, pisca ao agir). Cor `#RRGGBB` ou
+**Borda:** desenhada em volta da janela; quando a janela ocupa uma borda ou metade da tela, por dentro da beirada dela.  `off`, `sutil` (2 px), `normal` (4 px, padrão), `forte` (6 px, pisca ao agir). Cor `#RRGGBB` ou
 `laranja` (padrão), `vermelho`, `verde`, `azul`, `roxo`, `amarelo`, `branco`, `ciano`, `rosa` (os nomes em inglês
 também valem: `subtle`, `strong`, `orange`, `blue`...). Peça à IA
 ("deixa a borda azul e sutil") ou edite `%APPDATA%\agentseat\config.json`.
@@ -88,8 +88,8 @@ você mexer, ela retoma e é avisada. O agentseat só **observa** seu mouse e te
 
 **A janela da frente continua sua:** enquanto uma ação da IA roda, a janela dela não pode ser ativada; um controle
 clicado nunca a traz para frente nem cancela o que você está fazendo (um arrasto, um menu). Alguns apps leem o teclado
-real para atalhos (`ctrl+s`); nesses a IA usa `ui_act` no menu ou botão, ou pega a janela com `game: true` (assim
-funcionam a barra de endereço do Chrome e jogos de navegador; dê ao Chrome da IA um `--user-data-dir` próprio, para ser
+real para atalhos (`ctrl+s`); nesses a IA usa `ui_act` no menu ou botão, ou pega a janela com `game: true` (Chrome,
+VS Code e outros apps Electron ignoram teclas quando não estão na frente, e funcionam assim; dê ao Chrome da IA um `--user-data-dir` próprio, para ser
 um navegador só dela, separado do seu).
 
 **Jogos:** o agentseat injeta uma DLL pequena no jogo. Enquanto a IA joga, o jogo se acha em foco e lê as teclas,

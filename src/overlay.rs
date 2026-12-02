@@ -147,7 +147,13 @@ impl Ui {
                 continue;
             }
             let f = frame_rect(target);
-            let outer = Rect { x: f.x - thickness, y: f.y - thickness, w: f.w + 2 * thickness, h: f.h + 2 * thickness };
+            let mut outer = Rect { x: f.x - thickness, y: f.y - thickness, w: f.w + 2 * thickness, h: f.h + 2 * thickness };
+            // a window snapped to a screen edge or half has no room around it: the border would be off
+            // screen, under the taskbar or under the window beside it. Then it is drawn inside the frame.
+            let work = work_area(target);
+            if outer.x < work.left || outer.y < work.top || outer.x + outer.w > work.right || outer.y + outer.h > work.bottom {
+                outer = f;
+            }
             // the window just above the target (skipping our own border), so the border sits right on top of it
             let mut prev = unsafe { GetWindow(target, GW_HWNDPREV) }.unwrap_or_default();
             if prev == b.wnd {
@@ -190,6 +196,15 @@ impl Ui {
         }
         *self.drawn.lock().unwrap() = drawn;
     }
+}
+
+/// The work area (screen minus taskbar) of the monitor showing `h`.
+fn work_area(h: HWND) -> RECT {
+    let mut mi = MONITORINFO { cbSize: size_of::<MONITORINFO>() as u32, ..Default::default() };
+    unsafe {
+        let _ = GetMonitorInfoW(MonitorFromWindow(h, MONITOR_DEFAULTTONEAREST), &mut mi);
+    }
+    mi.rcWork
 }
 
 impl Overlay {

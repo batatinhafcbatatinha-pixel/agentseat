@@ -64,6 +64,23 @@ fn border_follows_move() {
 
 #[test]
 #[ignore = "desktop"]
+fn border_inside_when_snapped_to_the_edge() {
+    use windows::Win32::Graphics::Gdi::{GetMonitorInfoW, MonitorFromPoint, MONITORINFO, MONITOR_DEFAULTTOPRIMARY};
+    let mut mi = MONITORINFO { cbSize: size_of::<MONITORINFO>() as u32, ..Default::default() };
+    unsafe {
+        let _ = GetMonitorInfoW(MonitorFromPoint(windows::Win32::Foundation::POINT { x: 0, y: 0 }, MONITOR_DEFAULTTOPRIMARY), &mut mi);
+    }
+    let w = mi.rcWork;
+    // a window filling the top-left corner of the work area: no room outside on the left and top
+    let fx = support::spawn("agentseat-fixture-O6", (255, 0, 0), Rect { x: w.left, y: w.top, w: 400, h: 300 });
+    let ov = Overlay::start().unwrap();
+    ov.set_targets(vec![fx.hwnd()]);
+    let want = || vec![(fx.hwnd(), frame_rect(hwnd(fx.hwnd())))];
+    assert!(eventually(500, || ov.borders() == want()), "{:?} vs {:?}", ov.borders(), want());
+}
+
+#[test]
+#[ignore = "desktop"]
 fn off_has_no_border() {
     dpi();
     let fx = support::spawn("agentseat-fixture-O3", (255, 0, 0), Rect { x: 240, y: 240, w: 400, h: 300 });
