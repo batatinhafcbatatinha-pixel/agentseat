@@ -151,9 +151,13 @@ fn guard_restores_window_style() {
     use windows::Win32::UI::WindowsAndMessaging::{GetWindowLongPtrW, GWL_EXSTYLE, WS_EX_NOACTIVATE};
     let f = support::form::spawn_form("agentseat-form-W8", Rect { x: 240, y: 240, w: 420, h: 260 }, 0);
     let before = unsafe { GetWindowLongPtrW(hwnd(f.hwnd()), GWL_EXSTYLE) };
+    // the guard only acts when the front window belongs to another app: here other tests' forms
+    // (this same process) may be in front
+    let fg = unsafe { GetForegroundWindow() };
+    let fg_pid = agentseat::winlist::window_info(fg.0 as isize).map(|w| w.pid);
     let during = agentseat::winmsg::guard_foreground(f.hwnd(), || unsafe { GetWindowLongPtrW(hwnd(f.hwnd()), GWL_EXSTYLE) });
     let after = unsafe { GetWindowLongPtrW(hwnd(f.hwnd()), GWL_EXSTYLE) };
-    if unsafe { GetForegroundWindow() }.0 as isize != f.hwnd() {
+    if fg_pid.is_some_and(|p| p != std::process::id()) {
         assert_ne!(during & WS_EX_NOACTIVATE.0 as isize, 0, "not marked during the action");
     }
     assert_eq!(after, before, "style not restored");

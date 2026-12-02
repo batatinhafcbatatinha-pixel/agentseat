@@ -5,7 +5,6 @@ use serde_json::{json, Value};
 use std::collections::HashSet;
 use std::fs::{File, OpenOptions};
 use std::io::{BufRead, Write};
-use std::os::windows::process::CommandExt;
 use std::time::{Duration, Instant};
 
 const DETACHED_PROCESS: u32 = 0x0000_0008;
@@ -15,6 +14,35 @@ fn open_pipe(name: &str) -> std::io::Result<File> {
     OpenOptions::new().read(true).write(true).open(name)
 }
 
+/// Start `agentseat serve` detached and inheriting no handle at all. `std::process::Command`
+/// always inherits every inheritable handle of this process, among them the pipes of whoever
+/// started us (an MCP client, a test harness): the daemon outlives us for minutes, and a client
+/// waiting for its pipes to close would hang that long.
+fn spawn_daemon(exe: &std::path::Path) -> Result<()> {
+    use windows::Win32::System::Threading::{CreateProcessW, PROCESS_CREATION_FLAGS, PROCESS_INFORMATION, STARTUPINFOW};
+    use windows::core::{HSTRING, PWSTR};
+    let mut line: Vec<u16> = format!("\"{}\" serve", exe.display()).encode_utf16().chain([0]).collect();
+    let si = STARTUPINFOW { cb: size_of::<STARTUPINFOW>() as u32, ..Default::default() };
+    let mut pi = PROCESS_INFORMATION::default();
+    unsafe {
+        CreateProcessW(
+            &HSTRING::from(exe.as_os_str()),
+            Some(PWSTR(line.as_mut_ptr())),
+            None,
+            None,
+            false,
+            PROCESS_CREATION_FLAGS(DETACHED_PROCESS | CREATE_NO_WINDOW),
+            None,
+            None,
+            &si,
+            &mut pi,
+        )?;
+        let _ = windows::Win32::Foundation::CloseHandle(pi.hThread);
+        let _ = windows::Win32::Foundation::CloseHandle(pi.hProcess);
+    }
+    Ok(())
+}
+
 /// Connect to the daemon, starting `agentseat serve` when nobody answers; gives up after 3 s.
 fn connect() -> Result<File> {
     let name = pipe_name();
@@ -22,13 +50,7 @@ fn connect() -> Result<File> {
         return Ok(f);
     }
     let exe = std::env::current_exe()?;
-    std::process::Command::new(exe)
-        .arg("serve")
-        .creation_flags(DETACHED_PROCESS | CREATE_NO_WINDOW)
-        .stdin(std::process::Stdio::null())
-        .stdout(std::process::Stdio::null())
-        .stderr(std::process::Stdio::null())
-        .spawn()?;
+    spawn_daemon(&exe)?;
     let start = Instant::now();
     loop {
         match open_pipe(&name) {

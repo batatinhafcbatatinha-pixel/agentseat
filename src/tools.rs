@@ -20,6 +20,8 @@ pub struct State {
     pub config: Mutex<Config>,
     /// Last `ui_tree` of each seat.
     pub ui: Mutex<HashMap<SeatId, crate::uia::UiSnapshot>>,
+    /// Seats in the game lane: the DLL's shared block.
+    pub games: Mutex<HashMap<SeatId, Arc<crate::game::GameLink>>>,
 }
 
 impl State {
@@ -33,6 +35,7 @@ impl State {
             overlay,
             config: Mutex::new(config),
             ui: Mutex::new(HashMap::new()),
+            games: Mutex::new(HashMap::new()),
         }
     }
 
@@ -152,36 +155,57 @@ tool!(Windows, "windows",
         ToolResult::text(serde_json::to_string_pretty(&list).unwrap_or_default())
     });
 
-tool!(Take, "take",
-    "Pega uma janela como assento da IA (pelo `hwnd` de `windows`): começa a captura contínua e mostra a borda. O usuário continua usando o resto do PC.",
-    json!({"type": "object", "properties": {"hwnd": {"type": "integer"}}, "required": ["hwnd"]}),
-    |st, ses, args| {
-        let Some(h) = args["hwnd"].as_i64() else { return ToolResult::error("informe `hwnd` (de `windows`)") };
-        let h = h as isize;
-        if !is_listable(h) {
-            return ToolResult::error("janela não encontrada (use `windows` para listar)");
-        }
-        let info = window_info(h).unwrap();
-        let id = match st.seats.lock().unwrap().take(ses.id, h, info.title.clone()) {
-            Ok(id) => id,
-            Err(e) => return ToolResult::error(e),
-        };
-        if st.capture(id).is_none() {
-            let cfg = st.config.lock().unwrap().clone();
-            match Capture::start(h, cfg.capture_fps, cfg.clip_fps, cfg.clip_seconds) {
-                Ok(c) => {
-                    st.captures.lock().unwrap().insert(id, Arc::new(c));
-                }
-                Err(e) => {
-                    let _ = st.seats.lock().unwrap().release(ses.id, id);
-                    return ToolResult::error(format!("não consegui capturar esta janela: {e:#}"));
-                }
+/// Take `h` as a seat of `owner`: capture, border and, for a game, the injected DLL.
+pub(crate) fn take_seat(st: &State, owner: u64, h: isize, game: bool) -> Result<Value, String> {
+    if !is_listable(h) {
+        return Err("janela não encontrada (use `windows` para listar)".into());
+    }
+    let info = window_info(h).ok_or("janela não encontrada")?;
+    let id = st.seats.lock().unwrap().take(owner, h, info.title.clone())?;
+    let undo = |st: &State| {
+        let _ = st.seats.lock().unwrap().release(owner, id);
+        st.captures.lock().unwrap().remove(&id);
+        st.games.lock().unwrap().remove(&id);
+    };
+    if st.capture(id).is_none() {
+        let cfg = st.config.lock().unwrap().clone();
+        match Capture::start(h, cfg.capture_fps, cfg.clip_fps, cfg.clip_seconds) {
+            Ok(c) => {
+                st.captures.lock().unwrap().insert(id, Arc::new(c));
+            }
+            Err(e) => {
+                undo(st);
+                return Err(format!("não consegui capturar esta janela: {e:#}"));
             }
         }
-        if let Some(o) = &st.overlay {
-            o.set_targets(st.seat_hwnds());
+    }
+    if game && !st.games.lock().unwrap().contains_key(&id) {
+        match crate::game::inject(h) {
+            Ok(link) => {
+                link.set_active(st.seats.lock().unwrap().can_act(id).is_ok());
+                st.games.lock().unwrap().insert(id, Arc::new(link));
+            }
+            Err(e) => {
+                undo(st);
+                return Err(e);
+            }
         }
-        ToolResult::text(json!({"seat": id, "title": info.title, "process": info.process, "rect": info.rect, "monitor": info.monitor}).to_string())
+    }
+    if let Some(o) = &st.overlay {
+        o.set_targets(st.seat_hwnds());
+    }
+    Ok(json!({"seat": id, "title": info.title, "process": info.process, "rect": info.rect, "monitor": info.monitor, "game": game}))
+}
+
+tool!(Take, "take",
+    "Pega uma janela como assento da IA (pelo `hwnd` de `windows`): começa a captura contínua e mostra a borda. O usuário continua usando o resto do PC. Para jogos use `game: true`: o agentseat entra no jogo e lhe dá teclado, mouse e controle próprios (ferramentas press, key_down, key_up, mouse, pad).",
+    json!({"type": "object", "properties": {"hwnd": {"type": "integer"}, "game": {"type": "boolean"}}, "required": ["hwnd"]}),
+    |st, ses, args| {
+        let Some(h) = args["hwnd"].as_i64() else { return ToolResult::error("informe `hwnd` (de `windows`)") };
+        match take_seat(st, ses.id, h as isize, args["game"].as_bool().unwrap_or(false)) {
+            Ok(v) => ToolResult::text(v.to_string()),
+            Err(e) => ToolResult::error(e),
+        }
     });
 
 tool!(Release, "release",
@@ -195,6 +219,7 @@ tool!(Release, "release",
         }
         st.captures.lock().unwrap().remove(&id);
         st.ui.lock().unwrap().remove(&id);
+        st.games.lock().unwrap().remove(&id);
         if let Some(o) = &st.overlay {
             o.set_targets(st.seat_hwnds());
         }
@@ -346,5 +371,13 @@ pub fn all(state: &Arc<State>) -> Vec<Box<dyn Tool>> {
         Box::new(crate::tools_app::Click(state.clone())),
         Box::new(crate::tools_app::TypeText(state.clone())),
         Box::new(crate::tools_app::Key(state.clone())),
+        Box::new(crate::tools_game::Launch(state.clone())),
+        Box::new(crate::tools_game::Place(state.clone())),
+        Box::new(crate::tools_game::Press(state.clone())),
+        Box::new(crate::tools_game::KeyDown(state.clone())),
+        Box::new(crate::tools_game::KeyUp(state.clone())),
+        Box::new(crate::tools_game::Mouse(state.clone())),
+        Box::new(crate::tools_game::Pad(state.clone())),
+        Box::new(crate::tools_game::ReleaseAll(state.clone())),
     ]
 }

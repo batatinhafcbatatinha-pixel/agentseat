@@ -2,6 +2,7 @@
 #![allow(dead_code)]
 pub mod client;
 pub mod form;
+pub mod testgame;
 use agentseat::geom::Rect;
 use std::sync::mpsc;
 

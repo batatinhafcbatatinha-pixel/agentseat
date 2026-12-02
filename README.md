@@ -11,6 +11,12 @@ resumes on its own a few seconds after you stop.
 An [MCP](https://modelcontextprotocol.io) server in Rust for Windows 10/11 (x64). Works with Claude Code, Codex and
 any MCP client.
 
+> [!WARNING]
+> **Do not use agentseat in online games.** To play a game it injects a DLL into the game process and changes how
+> the game reads input. Anti-cheat systems and game rules may see this as cheating, and **your account can be
+> banned**. agentseat refuses games with a known anti-cheat (EasyAntiCheat, BattlEye, Vanguard and others), but
+> that list is not complete and an online game may ban without one. Use it only in offline games, at your own risk.
+
 ## Status
 
 **M1 (core) is done:** find windows by name, take one as a seat, see it live (continuous capture, wait for a change,

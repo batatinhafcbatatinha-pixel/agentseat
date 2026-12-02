@@ -17,3 +17,4 @@ pub mod tools_app;
 #[path = "../hook/src/shm.rs"]
 pub mod shm;
 pub mod game;
+pub mod tools_game;

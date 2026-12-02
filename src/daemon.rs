@@ -109,11 +109,12 @@ fn single_instance(pipe: &str) -> Result<bool> {
 fn ticker(state: Arc<State>, signals: Receiver<InputSignal>) {
     let mut last_targets: Vec<isize> = vec![];
     loop {
-        std::thread::sleep(Duration::from_millis(100));
+        // wake at once on the person's input, so a game hands its input back without delay
+        let first = signals.recv_timeout(Duration::from_millis(100)).ok();
         let now = now_ms();
         {
             let mut seats = state.seats.lock().unwrap();
-            while let Ok(sig) = signals.try_recv() {
+            for sig in first.into_iter().chain(std::iter::from_fn(|| signals.try_recv().ok())) {
                 match sig {
                     InputSignal::UserInput { hwnd, t_ms } => seats.user_input(hwnd, t_ms),
                     InputSignal::StopHotkey => seats.toggle_stop(),
@@ -123,6 +124,14 @@ fn ticker(state: Arc<State>, signals: Receiver<InputSignal>) {
             let alive: Vec<u32> = seats.all().iter().map(|s| s.id).collect();
             state.captures.lock().unwrap().retain(|id, _| alive.contains(id));
             state.ui.lock().unwrap().retain(|id, _| alive.contains(id));
+            state.games.lock().unwrap().retain(|id, _| alive.contains(id));
+            // the DLL drives the game only while the AI may act on the seat
+            for (id, link) in state.games.lock().unwrap().iter() {
+                let on = seats.can_act(*id).is_ok();
+                if link.active() != on {
+                    link.set_active(on);
+                }
+            }
         }
         let targets = state.seat_hwnds();
         if targets != last_targets {
@@ -194,6 +203,7 @@ pub fn run_daemon() -> Result<()> {
             state.seats.lock().unwrap().release_owner(id);
             state.captures.lock().unwrap().retain(|k, _| !ids.contains(k));
             state.ui.lock().unwrap().retain(|k, _| !ids.contains(k));
+            state.games.lock().unwrap().retain(|k, _| !ids.contains(k));
             last_seen.store(now_ms(), Ordering::SeqCst);
             sessions.fetch_sub(1, Ordering::SeqCst);
         });

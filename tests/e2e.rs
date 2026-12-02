@@ -13,7 +13,7 @@ fn bridge_starts_daemon_and_lists_tools() {
     let mut c = Client::start(&pipe_for("list"));
     let r = c.request("tools/list", json!({}));
     let names: Vec<&str> = r["result"]["tools"].as_array().unwrap().iter().map(|t| t["name"].as_str().unwrap()).collect();
-    assert_eq!(names, ["windows", "take", "release", "seats", "frame", "wait_change", "clip", "events", "style", "ui_tree", "ui_act", "click", "type", "key"]);
+    assert_eq!(names, ["windows", "take", "release", "seats", "frame", "wait_change", "clip", "events", "style", "ui_tree", "ui_act", "click", "type", "key", "launch", "place", "press", "key_down", "key_up", "mouse", "pad", "release_all"]);
 }
 
 #[test]
