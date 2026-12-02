@@ -126,6 +126,7 @@ pub fn post_click(top: isize, fx: i32, fy: i32, button: Button, double: bool) ->
         Button::Middle => (WM_MBUTTONDOWN, WM_MBUTTONUP, WM_MBUTTONDBLCLK, 0x0010),
     };
     let lp = lparam_xy(p.x, p.y);
+    hold_foreground();
     post(target, WM_MOUSEMOVE, 0, lp);
     post(target, down, mk, lp);
     post(target, up, 0, lp);
@@ -134,6 +135,27 @@ pub fn post_click(top: isize, fx: i32, fy: i32, button: Button, double: bool) ->
         post(target, up, 0, lp);
     }
     Ok(target.0 as isize)
+}
+
+/// A clicked control often calls `SetFocus`, which activates its window and, when the user has
+/// been idle past the foreground lock timeout, brings it to the front. Lock foreground changes
+/// for a moment while the click is handled (the system also lifts the lock on any user input).
+fn hold_foreground() {
+    use std::sync::atomic::{AtomicU64, Ordering};
+    static UNTIL: AtomicU64 = AtomicU64::new(0);
+    let until = crate::capture::now_ms() + 400;
+    UNTIL.store(until, Ordering::SeqCst);
+    unsafe {
+        let _ = LockSetForegroundWindow(LSFW_LOCK);
+    }
+    std::thread::spawn(move || {
+        std::thread::sleep(std::time::Duration::from_millis(450));
+        if UNTIL.load(Ordering::SeqCst) == until {
+            unsafe {
+                let _ = LockSetForegroundWindow(LSFW_UNLOCK);
+            }
+        }
+    });
 }
 
 /// Type `text` as characters into `target` (`\n` becomes Enter).

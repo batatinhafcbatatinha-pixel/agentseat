@@ -3,7 +3,7 @@ use crate::capture::{now_ms, Capture};
 use crate::config::{config_path, parse_color, BorderLevel, Config};
 use crate::geom::Rect;
 use crate::image::{crop, diff_score, is_blank, scale_to_max, to_jpeg, Frame};
-use crate::mcp::{Content, Session, Tool, ToolResult};
+use crate::mcp::{Content, Tool, ToolResult};
 use crate::overlay::Overlay;
 use crate::seats::{SeatId, Seats};
 use crate::winlist::{filter, is_listable, list_windows, window_info};
@@ -18,6 +18,8 @@ pub struct State {
     pub captures: Mutex<HashMap<SeatId, Arc<Capture>>>,
     pub overlay: Option<Overlay>,
     pub config: Mutex<Config>,
+    /// Last `ui_tree` of each seat.
+    pub ui: Mutex<HashMap<SeatId, crate::uia::UiSnapshot>>,
 }
 
 impl State {
@@ -30,6 +32,7 @@ impl State {
             captures: Mutex::new(HashMap::new()),
             overlay,
             config: Mutex::new(config),
+            ui: Mutex::new(HashMap::new()),
         }
     }
 
@@ -59,7 +62,7 @@ impl State {
         Some(format!("AVISOS:\n{}", lines.join("\n")))
     }
 
-    fn own_seat(&self, owner: u64, args: &Value) -> Result<(SeatId, isize), String> {
+    pub(crate) fn own_seat(&self, owner: u64, args: &Value) -> Result<(SeatId, isize), String> {
         let id = args["seat"].as_u64().ok_or("informe `seat` (número do assento)")? as SeatId;
         let seats = self.seats.lock().unwrap();
         seats
@@ -70,7 +73,7 @@ impl State {
             .ok_or_else(|| format!("assento {id} não existe nesta sessão (veja `seats`)"))
     }
 
-    fn capture(&self, id: SeatId) -> Option<Arc<Capture>> {
+    pub(crate) fn capture(&self, id: SeatId) -> Option<Arc<Capture>> {
         self.captures.lock().unwrap().get(&id).cloned()
     }
 }
@@ -114,21 +117,23 @@ fn args_u(args: &Value, key: &str, default: u64) -> u64 {
     args[key].as_u64().unwrap_or(default)
 }
 
+#[macro_export]
+#[doc(hidden)]
 macro_rules! tool {
     ($ty:ident, $name:literal, $desc:literal, $schema:expr, |$st:ident, $ses:ident, $args:ident| $body:block) => {
-        pub struct $ty(pub Arc<State>);
-        impl Tool for $ty {
+        pub struct $ty(pub std::sync::Arc<$crate::tools::State>);
+        impl $crate::mcp::Tool for $ty {
             fn name(&self) -> &'static str {
                 $name
             }
             fn description(&self) -> &'static str {
                 $desc
             }
-            fn schema(&self) -> Value {
+            fn schema(&self) -> serde_json::Value {
                 $schema
             }
-            fn call(&self, $ses: &mut Session, $args: Value) -> ToolResult {
-                let $st: &State = &self.0;
+            fn call(&self, $ses: &mut $crate::mcp::Session, $args: serde_json::Value) -> $crate::mcp::ToolResult {
+                let $st: &$crate::tools::State = &self.0;
                 $body
             }
         }
@@ -189,6 +194,7 @@ tool!(Release, "release",
             return ToolResult::error(e);
         }
         st.captures.lock().unwrap().remove(&id);
+        st.ui.lock().unwrap().remove(&id);
         if let Some(o) = &st.overlay {
             o.set_targets(st.seat_hwnds());
         }
@@ -335,5 +341,10 @@ pub fn all(state: &Arc<State>) -> Vec<Box<dyn Tool>> {
         Box::new(Clip(state.clone())),
         Box::new(Events(state.clone())),
         Box::new(Style(state.clone())),
+        Box::new(crate::tools_app::UiTree(state.clone())),
+        Box::new(crate::tools_app::UiAct(state.clone())),
+        Box::new(crate::tools_app::Click(state.clone())),
+        Box::new(crate::tools_app::TypeText(state.clone())),
+        Box::new(crate::tools_app::Key(state.clone())),
     ]
 }

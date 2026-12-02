@@ -122,6 +122,7 @@ fn ticker(state: Arc<State>, signals: Receiver<InputSignal>) {
             seats.tick(now, &|h| unsafe { IsWindow(Some(hwnd(h))) }.as_bool());
             let alive: Vec<u32> = seats.all().iter().map(|s| s.id).collect();
             state.captures.lock().unwrap().retain(|id, _| alive.contains(id));
+            state.ui.lock().unwrap().retain(|id, _| alive.contains(id));
         }
         let targets = state.seat_hwnds();
         if targets != last_targets {
@@ -192,6 +193,7 @@ pub fn run_daemon() -> Result<()> {
             let ids: Vec<u32> = state.seats.lock().unwrap().list(id).iter().map(|s| s.id).collect();
             state.seats.lock().unwrap().release_owner(id);
             state.captures.lock().unwrap().retain(|k, _| !ids.contains(k));
+            state.ui.lock().unwrap().retain(|k, _| !ids.contains(k));
             last_seen.store(now_ms(), Ordering::SeqCst);
             sessions.fetch_sub(1, Ordering::SeqCst);
         });

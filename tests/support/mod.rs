@@ -1,5 +1,6 @@
 //! Test helper: a solid-color top-level window on its own thread.
 #![allow(dead_code)]
+pub mod client;
 pub mod form;
 use agentseat::geom::Rect;
 use std::sync::mpsc;
@@ -121,4 +122,15 @@ impl Drop for Fixture {
             let _ = t.join();
         }
     }
+}
+
+/// Tick of the last real user input (mouse/keyboard). Posted messages do not change it, so if it
+/// is unchanged across a test the person did not touch anything and cursor checks are meaningful.
+pub fn last_input_tick() -> u32 {
+    use windows::Win32::UI::Input::KeyboardAndMouse::{GetLastInputInfo, LASTINPUTINFO};
+    let mut li = LASTINPUTINFO { cbSize: size_of::<LASTINPUTINFO>() as u32, dwTime: 0 };
+    unsafe {
+        let _ = GetLastInputInfo(&mut li);
+    }
+    li.dwTime
 }

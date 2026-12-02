@@ -101,6 +101,7 @@ fn backspace_key() {
 fn no_focus_or_cursor_change() {
     dpi();
     let fg = unsafe { GetForegroundWindow() };
+    let quiet = support::last_input_tick();
     let mut before = POINT::default();
     unsafe {
         let _ = GetCursorPos(&mut before);
@@ -116,5 +117,19 @@ fn no_focus_or_cursor_change() {
         let _ = GetCursorPos(&mut after);
     }
     assert_eq!(unsafe { GetForegroundWindow() }, fg, "foreground changed");
-    assert_eq!((before.x, before.y), (after.x, after.y), "cursor moved");
+    if support::last_input_tick() == quiet {
+        assert_eq!((before.x, before.y), (after.x, after.y), "cursor moved");
+    }
+}
+
+#[test]
+#[ignore = "desktop"]
+fn click_edit_keeps_foreground() {
+    dpi();
+    let f = support::form::spawn_form("agentseat-form-W6", Rect { x: 200, y: 200, w: 420, h: 260 }, 0);
+    let fg = unsafe { GetForegroundWindow() };
+    let (x, y) = center_in_frame(f.hwnd(), f.edit_hwnd());
+    post_click(f.hwnd(), x, y, Button::Left, false).unwrap();
+    std::thread::sleep(Duration::from_millis(300));
+    assert_eq!(unsafe { GetForegroundWindow() }, fg, "foreground changed");
 }

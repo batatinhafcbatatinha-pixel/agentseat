@@ -103,7 +103,9 @@ fn clicks_pass_through() {
     let under = unsafe { GetAncestor(WindowFromPoint(p), GA_ROOT) };
     let mut buf = [0u16; 64];
     let n = unsafe { GetClassNameW(under, &mut buf) };
-    // a real window gets the click: our fixture (its invisible resize margin lies under the strip)
-    // or another test's fixture overlapping it; never the border, never the desktop
-    assert_eq!(String::from_utf16_lossy(&buf[..n as usize]), "agentseat_fixture");
+    // a real window gets the click: our fixture (its invisible resize margin lies under the strip),
+    // another test's fixture, or a window of the person using the PC; never the border
+    let class = String::from_utf16_lossy(&buf[..n as usize]);
+    assert_ne!(class, agentseat::winlist::BORDER_CLASS);
+    assert!(!under.is_invalid() && under != unsafe { windows::Win32::UI::WindowsAndMessaging::GetDesktopWindow() }, "{class}");
 }

@@ -13,3 +13,4 @@ pub mod daemon;
 pub mod bridge;
 pub mod winmsg;
 pub mod uia;
+pub mod tools_app;
