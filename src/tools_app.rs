@@ -4,7 +4,7 @@ use crate::seats::SeatId;
 use crate::tool;
 use crate::tools::State;
 use crate::uia::{act, render, snapshot};
-use crate::winmsg::{focus_target, parse_keys, post_click, post_keys, post_text, Button};
+use crate::winmsg::{focus_target, guard_foreground, parse_keys, post_click, post_keys, post_text, Button};
 use serde_json::{json, Value};
 
 /// Own seat that the AI may act on right now: `(seat, hwnd)`, or the refusal as a tool error.
@@ -62,7 +62,7 @@ tool!(UiAct, "ui_act",
         let Some(el) = args["element"].as_u64() else { return ToolResult::error("informe `element`") };
         let ui = st.ui.lock().unwrap();
         let Some(snap) = ui.get(&id) else { return ToolResult::error("chame ui_tree antes") };
-        let r = act(snap, el as u32, args["action"].as_str().unwrap_or(""), args["value"].as_str());
+        let r = guard_foreground(h, || act(snap, el as u32, args["action"].as_str().unwrap_or(""), args["value"].as_str()));
         drop(ui);
         pulse(st, h);
         match r { Ok(t) => ToolResult::text(t), Err(e) => ToolResult::error(e) }
@@ -81,7 +81,7 @@ tool!(Click, "click",
             "middle" => Button::Middle,
             b => return ToolResult::error(format!("botão desconhecido: {b}")),
         };
-        let r = post_click(h, x as i32, y as i32, button, args["double"].as_bool().unwrap_or(false));
+        let r = guard_foreground(h, || post_click(h, x as i32, y as i32, button, args["double"].as_bool().unwrap_or(false)));
         pulse(st, h);
         match r {
             Ok(_) => ToolResult::text(format!("clique em ({x},{y}) enviado")),
@@ -96,19 +96,19 @@ tool!(TypeText, "type",
         let (id, h) = match gate(st, ses.id, &args) { Ok(v) => v, Err(e) => return e };
         let target = match key_target(st, id, h, &args) { Ok(t) => t, Err(e) => return e };
         let text = args["text"].as_str().unwrap_or("");
-        post_text(target, text);
+        guard_foreground(h, || post_text(target, text));
         pulse(st, h);
         ToolResult::text(format!("{} caracteres enviados", text.chars().count()))
     });
 
 tool!(Key, "key",
-    "Aperta teclas na janela do assento, em segundo plano: acordes separados por espaço, teclas do acorde por +. Ex.: \"enter\", \"ctrl+a backspace\", \"shift+tab\", \"f5\". Atalhos com ctrl/alt/shift podem ser ignorados por apps que leem o teclado real; nesse caso use ui_act (menus, botões).",
+    "Aperta teclas na janela do assento, em segundo plano: acordes separados por espaço, teclas do acorde por +. Ex.: \"enter\", \"ctrl+a backspace\", \"shift+tab\", \"f5\". Para quebrar linha num texto, prefira `type` com \n. Atalhos com ctrl/alt/shift podem ser ignorados por apps que leem o teclado real; nesse caso use ui_act (menus, botões).",
     json!({"type": "object", "properties": {"seat": {"type": "integer"}, "keys": {"type": "string"}, "element": {"type": "integer"}}, "required": ["seat", "keys"]}),
     |st, ses, args| {
         let (id, h) = match gate(st, ses.id, &args) { Ok(v) => v, Err(e) => return e };
         let keys = match parse_keys(args["keys"].as_str().unwrap_or("")) { Ok(k) => k, Err(e) => return ToolResult::error(e) };
         let target = match key_target(st, id, h, &args) { Ok(t) => t, Err(e) => return e };
-        post_keys(target, &keys);
+        guard_foreground(h, || post_keys(target, &keys));
         pulse(st, h);
         let mods = keys.iter().any(|k| k.ctrl || k.alt || k.shift);
         ToolResult::text(if mods {

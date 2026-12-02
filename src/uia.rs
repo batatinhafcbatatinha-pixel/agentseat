@@ -194,14 +194,36 @@ pub fn act(snap: &UiSnapshot, id: u32, action: &str, value: Option<&str>) -> Res
     res.map(|_| format!("{action} em [{id}] feito")).map_err(|e| format!("{action} em [{id}] falhou: {}", e.message()))
 }
 
+/// Quote a name or value on one line: newlines and tabs escaped, at most 200 characters.
+fn quoted(s: &str) -> String {
+    let mut out = String::from("\"");
+    for (i, c) in s.chars().enumerate() {
+        if i == 200 {
+            out.push('…');
+            break;
+        }
+        match c {
+            '\n' => out.push_str("\\n"),
+            '\r' => out.push_str("\\r"),
+            '\t' => out.push_str("\\t"),
+            '"' => out.push_str("\\\""),
+            '\\' => out.push_str("\\\\"),
+            c => out.push(c),
+        }
+    }
+    out.push('"');
+    out
+}
+
 /// One line per node, indented by depth: `[3] Button "Aperte" (20,52 120x30) invoke`.
+/// Names and values are escaped (newline as `\n`, quote as `\"`) and cut at 200 characters.
 pub fn render(nodes: &[UiNode]) -> String {
     let mut out = String::new();
     for n in nodes {
         out.push_str(&"  ".repeat(n.depth as usize));
-        out.push_str(&format!("[{}] {} \"{}\"", n.id, n.kind, n.name));
+        out.push_str(&format!("[{}] {} {}", n.id, n.kind, quoted(&n.name)));
         if let Some(v) = &n.value {
-            out.push_str(&format!(" = \"{v}\""));
+            out.push_str(&format!(" = {}", quoted(v)));
         }
         out.push_str(&format!(" ({},{} {}x{})", n.rect.x, n.rect.y, n.rect.w, n.rect.h));
         if !n.actions.is_empty() {

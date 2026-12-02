@@ -99,3 +99,21 @@ fn big_tree_truncated() {
     assert!(s.truncated);
     assert_eq!(s.nodes.len(), 300);
 }
+
+#[test]
+fn render_escapes_and_cuts() {
+    let n = UiNode {
+        id: 1,
+        depth: 0,
+        kind: "Document".into(),
+        name: "a\"b".into(),
+        value: Some(format!("l1\r\nl2\t{}", "x".repeat(300))),
+        rect: Rect { x: 0, y: 0, w: 1, h: 1 },
+        actions: vec![],
+        enabled: true,
+    };
+    let out = render(&[n]);
+    assert_eq!(out.lines().count(), 1, "{out}");
+    assert!(out.starts_with(r#"[1] Document "a\"b" = "l1\r\nl2\t"#), "{out}");
+    assert!(out.contains("x…\" (0,0 1x1)"), "{out}");
+}

@@ -11,6 +11,9 @@ use support::client::{pipe_for, text, Client};
 use windows::Win32::Foundation::{POINT, RECT};
 use windows::Win32::UI::WindowsAndMessaging::{GetCursorPos, GetForegroundWindow, GetWindowRect};
 
+/// These tests watch the foreground window: run them one at a time.
+static SERIAL: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
 fn eventually(ms: u64, mut f: impl FnMut() -> bool) -> bool {
     let end = Instant::now() + Duration::from_millis(ms);
     while Instant::now() < end {
@@ -38,6 +41,7 @@ fn id_of(tree: &str, needle: &str) -> u64 {
 #[test]
 #[ignore = "desktop"]
 fn tree_then_invoke() {
+    let _serial = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
     let f = support::form::spawn_form("agentseat-form-A1", Rect { x: 100, y: 100, w: 420, h: 260 }, 0);
     let mut c = Client::start(&pipe_for("apps1"));
     let seat = take(&mut c, f.hwnd());
@@ -55,6 +59,7 @@ fn tree_then_invoke() {
 #[test]
 #[ignore = "desktop"]
 fn click_and_type() {
+    let _serial = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
     let f = support::form::spawn_form("agentseat-form-A2", Rect { x: 140, y: 140, w: 420, h: 260 }, 0);
     let fg = unsafe { GetForegroundWindow() };
     let quiet = support::last_input_tick();
@@ -84,9 +89,10 @@ fn click_and_type() {
     unsafe {
         let _ = GetCursorPos(&mut after);
     }
-    let now = unsafe { GetForegroundWindow() };
-    assert_eq!(now, fg, "foreground changed to {:?}", agentseat::winlist::window_info(now.0 as isize).map(|w| (w.title, w.process)));
+    // the person using the PC may move the mouse or switch windows meanwhile: check only if not
     if support::last_input_tick() == quiet {
+        let now = unsafe { GetForegroundWindow() };
+        assert_eq!(now, fg, "foreground changed to {:?}", agentseat::winlist::window_info(now.0 as isize).map(|w| (w.title, w.process)));
         assert_eq!((before.x, before.y), (after.x, after.y), "cursor moved");
     }
 }
@@ -94,6 +100,7 @@ fn click_and_type() {
 #[test]
 #[ignore = "desktop"]
 fn refused_while_user_holds() {
+    let _serial = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
     let f = support::form::spawn_form("agentseat-form-A3", Rect { x: 180, y: 180, w: 420, h: 260 }, 0);
     let st = Arc::new(State::new(Config::default(), None));
     let mut ses = Session { id: 7, ext: Box::new(()) };

@@ -116,8 +116,8 @@ fn no_focus_or_cursor_change() {
     unsafe {
         let _ = GetCursorPos(&mut after);
     }
-    assert_eq!(unsafe { GetForegroundWindow() }, fg, "foreground changed");
     if support::last_input_tick() == quiet {
+        assert_eq!(unsafe { GetForegroundWindow() }, fg, "foreground changed");
         assert_eq!((before.x, before.y), (after.x, after.y), "cursor moved");
     }
 }
@@ -128,8 +128,33 @@ fn click_edit_keeps_foreground() {
     dpi();
     let f = support::form::spawn_form("agentseat-form-W6", Rect { x: 200, y: 200, w: 420, h: 260 }, 0);
     let fg = unsafe { GetForegroundWindow() };
+    let quiet = support::last_input_tick();
     let (x, y) = center_in_frame(f.hwnd(), f.edit_hwnd());
-    post_click(f.hwnd(), x, y, Button::Left, false).unwrap();
+    agentseat::winmsg::guard_foreground(f.hwnd(), || post_click(f.hwnd(), x, y, Button::Left, false)).unwrap();
     std::thread::sleep(Duration::from_millis(300));
-    assert_eq!(unsafe { GetForegroundWindow() }, fg, "foreground changed");
+    if support::last_input_tick() == quiet {
+        assert_eq!(unsafe { GetForegroundWindow() }, fg, "foreground changed");
+    }
+}
+
+#[test]
+#[ignore = "desktop"]
+fn focus_falls_back_to_text_box() {
+    // a window shown without activation has no focused control: keys go to its text box
+    let f = support::form::spawn_form("agentseat-form-W7", Rect { x: 220, y: 220, w: 420, h: 260 }, 0);
+    assert_eq!(agentseat::winmsg::focus_target(f.hwnd()), f.edit_hwnd());
+}
+
+#[test]
+#[ignore = "desktop"]
+fn guard_restores_window_style() {
+    use windows::Win32::UI::WindowsAndMessaging::{GetWindowLongPtrW, GWL_EXSTYLE, WS_EX_NOACTIVATE};
+    let f = support::form::spawn_form("agentseat-form-W8", Rect { x: 240, y: 240, w: 420, h: 260 }, 0);
+    let before = unsafe { GetWindowLongPtrW(hwnd(f.hwnd()), GWL_EXSTYLE) };
+    let during = agentseat::winmsg::guard_foreground(f.hwnd(), || unsafe { GetWindowLongPtrW(hwnd(f.hwnd()), GWL_EXSTYLE) });
+    let after = unsafe { GetWindowLongPtrW(hwnd(f.hwnd()), GWL_EXSTYLE) };
+    if unsafe { GetForegroundWindow() }.0 as isize != f.hwnd() {
+        assert_ne!(during & WS_EX_NOACTIVATE.0 as isize, 0, "not marked during the action");
+    }
+    assert_eq!(after, before, "style not restored");
 }

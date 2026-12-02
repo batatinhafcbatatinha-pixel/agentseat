@@ -126,7 +126,6 @@ pub fn post_click(top: isize, fx: i32, fy: i32, button: Button, double: bool) ->
         Button::Middle => (WM_MBUTTONDOWN, WM_MBUTTONUP, WM_MBUTTONDBLCLK, 0x0010),
     };
     let lp = lparam_xy(p.x, p.y);
-    hold_foreground();
     post(target, WM_MOUSEMOVE, 0, lp);
     post(target, down, mk, lp);
     post(target, up, 0, lp);
@@ -134,28 +133,103 @@ pub fn post_click(top: isize, fx: i32, fy: i32, button: Button, double: bool) ->
         post(target, dbl, mk, lp);
         post(target, up, 0, lp);
     }
+    settle(target);
     Ok(target.0 as isize)
 }
 
-/// A clicked control often calls `SetFocus`, which activates its window and, when the user has
-/// been idle past the foreground lock timeout, brings it to the front. Lock foreground changes
-/// for a moment while the click is handled (the system also lifts the lock on any user input).
-fn hold_foreground() {
-    use std::sync::atomic::{AtomicU64, Ordering};
-    static UNTIL: AtomicU64 = AtomicU64::new(0);
-    let until = crate::capture::now_ms() + 400;
-    UNTIL.store(until, Ordering::SeqCst);
+fn same_app(a: HWND, seat: HWND) -> bool {
+    let root = |h: HWND| unsafe { GetAncestor(h, GA_ROOTOWNER) };
+    let pid = |h: HWND| {
+        let mut p = 0u32;
+        unsafe { GetWindowThreadProcessId(h, Some(&mut p)) };
+        p
+    };
+    a == seat || root(a) == root(seat) || pid(a) == pid(seat)
+}
+
+/// Gives the seat's window `WS_EX_NOACTIVATE` while it lives and puts its own style back after.
+struct NoActivate {
+    seat: HWND,
+    added: bool,
+}
+
+impl NoActivate {
+    fn new(seat: HWND) -> NoActivate {
+        let ex = unsafe { GetWindowLongPtrW(seat, GWL_EXSTYLE) };
+        let flag = WS_EX_NOACTIVATE.0 as isize;
+        let added = ex & flag == 0;
+        if added {
+            unsafe { SetWindowLongPtrW(seat, GWL_EXSTYLE, ex | flag) };
+        }
+        NoActivate { seat, added }
+    }
+}
+
+impl Drop for NoActivate {
+    fn drop(&mut self) {
+        if self.added && unsafe { IsWindow(Some(self.seat)) }.as_bool() {
+            let ex = unsafe { GetWindowLongPtrW(self.seat, GWL_EXSTYLE) };
+            unsafe { SetWindowLongPtrW(self.seat, GWL_EXSTYLE, ex & !(WS_EX_NOACTIVATE.0 as isize)) };
+        }
+    }
+}
+
+/// Run an action on the seat without taking the person's window away. A pressed control often
+/// calls `SetFocus` (and some `Invoke` implementations activate their form), which activates the
+/// seat's window: even a brief activation cancels what the person is doing (a drag, a menu).
+/// So, while the action runs and its messages are handled (150 ms after it), the seat's window
+/// is `WS_EX_NOACTIVATE` (its controls still get the focus inside it) and foreground changes are
+/// locked. Only then, the person's own clicks on the seat activate it again, as a takeover needs.
+/// If the seat's app still came to the front, the window the person was using gets the
+/// foreground back: the only `SetForegroundWindow` call in agentseat, and it only gives it back.
+pub fn guard_foreground<T>(seat: isize, action: impl FnOnce() -> T) -> T {
+    let seat = hwnd(seat);
+    let before = unsafe { GetForegroundWindow() };
+    let watch = !before.is_invalid() && !same_app(before, seat);
+    let no_activate = watch.then(|| NoActivate::new(seat));
     unsafe {
         let _ = LockSetForegroundWindow(LSFW_LOCK);
     }
-    std::thread::spawn(move || {
-        std::thread::sleep(std::time::Duration::from_millis(450));
-        if UNTIL.load(Ordering::SeqCst) == until {
-            unsafe {
-                let _ = LockSetForegroundWindow(LSFW_UNLOCK);
+    let out = action();
+    if watch {
+        let end = std::time::Instant::now() + std::time::Duration::from_millis(150);
+        while std::time::Instant::now() < end {
+            let now = unsafe { GetForegroundWindow() };
+            if now != before && !now.is_invalid() && same_app(now, seat) {
+                if unsafe { IsWindow(Some(before)) }.as_bool() {
+                    unsafe {
+                        let _ = LockSetForegroundWindow(LSFW_UNLOCK);
+                        let _ = SetForegroundWindow(before);
+                    }
+                }
+                break;
             }
+            std::thread::sleep(std::time::Duration::from_millis(10));
         }
-    });
+    }
+    drop(no_activate);
+    unsafe {
+        let _ = LockSetForegroundWindow(LSFW_UNLOCK);
+    }
+    out
+}
+
+/// Wait until the target's thread has handled the click: a pressed control (an edit selecting
+/// text, a button) captures the mouse and runs its own loop until the button-up, and keys or
+/// characters posted meanwhile can be lost. Up to 500 ms.
+fn settle(target: HWND) {
+    let tid = unsafe { GetWindowThreadProcessId(target, None) };
+    let start = std::time::Instant::now();
+    std::thread::sleep(std::time::Duration::from_millis(30));
+    // a hung app answers nothing: never wait on it longer than the cap
+    let _ = unsafe { SendMessageTimeoutW(target, WM_NULL, WPARAM(0), LPARAM(0), SMTO_ABORTIFHUNG, 500, None) };
+    while start.elapsed() < std::time::Duration::from_millis(500) {
+        let mut gi = GUITHREADINFO { cbSize: size_of::<GUITHREADINFO>() as u32, ..Default::default() };
+        if unsafe { GetGUIThreadInfo(tid, &mut gi) }.is_err() || gi.hwndCapture.is_invalid() {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(10));
+    }
 }
 
 /// Type `text` as characters into `target` (`\n` becomes Enter).
@@ -201,8 +275,37 @@ pub fn post_keys(target: isize, keys: &[KeyStroke]) {
     }
 }
 
-/// The window that has the keyboard focus inside `top`'s thread, when it is `top` or one of its
-/// children (works while `top` is in the background); otherwise `top`.
+fn class_of(h: HWND) -> String {
+    let mut buf = [0u16; 128];
+    let n = unsafe { GetClassNameW(h, &mut buf) };
+    String::from_utf16_lossy(&buf[..n.max(0) as usize])
+}
+
+/// The largest visible descendant of `top` whose class is a text box (`Edit`, `RichEdit*`,
+/// `RICHEDIT50W`, `RichEditD2DPT`...).
+fn text_box(top: HWND) -> Option<HWND> {
+    unsafe extern "system" fn cb(h: HWND, data: LPARAM) -> windows::core::BOOL {
+        unsafe { (*(data.0 as *mut Vec<HWND>)).push(h) };
+        true.into()
+    }
+    let mut all: Vec<HWND> = Vec::new();
+    unsafe {
+        let _ = EnumChildWindows(Some(top), Some(cb), LPARAM(&mut all as *mut _ as isize));
+    }
+    all.into_iter()
+        .filter(|&h| unsafe { IsWindowVisible(h) }.as_bool() && class_of(h).to_ascii_lowercase().contains("edit"))
+        .max_by_key(|&h| {
+            let mut r = RECT::default();
+            unsafe {
+                let _ = GetWindowRect(h, &mut r);
+            }
+            (r.right - r.left) as i64 * (r.bottom - r.top) as i64
+        })
+}
+
+/// Where keys and text go: the window with the keyboard focus inside `top`'s thread when it is
+/// `top` or one of its children (a background window keeps it); else, since a window that was
+/// never activated has no focus at all, its largest text box; else `top`.
 pub fn focus_target(top: isize) -> isize {
     unsafe {
         let t = hwnd(top);
@@ -211,6 +314,6 @@ pub fn focus_target(top: isize) -> isize {
         if GetGUIThreadInfo(tid, &mut gi).is_ok() && !gi.hwndFocus.is_invalid() && (gi.hwndFocus == t || IsChild(t, gi.hwndFocus).as_bool()) {
             return gi.hwndFocus.0 as isize;
         }
-        top
+        text_box(t).map(|h| h.0 as isize).unwrap_or(top)
     }
 }

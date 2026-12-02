@@ -12,7 +12,7 @@
 
 ## Global Constraints
 
-- Everything in M1's Global Constraints still holds. Still forbidden: `SendInput`, `mouse_event`, `keybd_event`, `SetCursorPos`, `SetForegroundWindow`, and also UIA `SetFocus` (it activates the window).
+- Everything in M1's Global Constraints still holds. Still forbidden: `SendInput`, `mouse_event`, `keybd_event`, `SetCursorPos`, UIA `SetFocus` (it activates the window), and `SetForegroundWindow` except in `winmsg::guard_foreground`, which only gives the foreground back to the window the person was using when an action made the seat's app jump to the front.
 - Every action tool refuses with `can_act`'s text when the user holds the seat or the global stop is on.
 - Coordinates for `click` are pixels of the seat's frame as `frame` returns it at full size (origin = top-left of the extended frame bounds).
 - `ui_tree` defaults: at most 300 elements, depth 25; elements outside the window or off-screen are skipped.
