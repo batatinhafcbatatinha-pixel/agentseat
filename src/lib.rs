@@ -11,3 +11,4 @@ pub mod overlay;
 pub mod tools;
 pub mod daemon;
 pub mod bridge;
+pub mod winmsg;

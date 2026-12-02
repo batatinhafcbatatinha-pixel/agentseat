@@ -1,5 +1,6 @@
 //! Test helper: a solid-color top-level window on its own thread.
 #![allow(dead_code)]
+pub mod form;
 use agentseat::geom::Rect;
 use std::sync::mpsc;
 
